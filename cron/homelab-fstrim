@@ -1,0 +1,5 @@
+# Devolve aos discos (local-ssd e local-lvm) os blocos de arquivos apagados dentro de todos os CTs (domingo 04:30, depois do backup).
+# Sem isso o disco de cada CT só cresce: em 19/10 o /data do CT206 ocupava 70 GB no HD com a biblioteca vazia; o CT201 ocupava 11 GB no SSD usando 7.
+# Pega todos os CTs ligados (pct fstrim só funciona com o CT rodando); inclui os pontos de montagem (ex.: /data do CT206).
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 4 * * 0 root echo "== $(date '+\%d/\%m \%H:\%M')"; for c in $(pct list | awk 'NR>1 && $2=="running"{print $1}'); do pct fstrim $c; done >> /var/log/homelab-fstrim.log 2>&1

@@ -1,0 +1,12 @@
+[Unit]
+Description=Avisa no Discord que o servidor ligou
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/homelab-boot-discord.py
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

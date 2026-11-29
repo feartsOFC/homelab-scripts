@@ -1,0 +1,14 @@
+[Unit]
+Description=Avisa no Discord quando o host trava e volta sem reiniciar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/homelab-trava-discord.py
+Restart=always
+RestartSec=30
+Nice=-5
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

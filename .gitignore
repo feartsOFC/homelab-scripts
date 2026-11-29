@@ -1,0 +1,4 @@
+.nomes-locais
+__pycache__/
+*.bak
+*.env

@@ -1,0 +1,13 @@
+[Unit]
+Description=Homelab: UDP GRO forwarding na nic0 (desempenho do exit node/subnet router do Tailscale)
+After=network-online.target
+Wants=network-online.target
+Before=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ethtool -K nic0 rx-udp-gro-forwarding on rx-gro-list off
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

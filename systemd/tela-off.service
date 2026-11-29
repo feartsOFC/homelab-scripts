@@ -1,0 +1,13 @@
+[Unit]
+Description=Apaga a tela do iMac (console e painel interno) ao fim do boot
+After=multi-user.target getty@tty1.service
+
+[Service]
+Type=oneshot
+# O banner de login do Proxmox no tty1 reacende a tela; espera ele passar.
+ExecStartPre=/bin/sleep 15
+ExecStart=/usr/local/bin/tela-off.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

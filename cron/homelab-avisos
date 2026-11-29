@@ -1,0 +1,6 @@
+# Avisos do homelab no Discord (scripts em /usr/local/bin/homelab-*-discord.py, log em /var/log/homelab-avisos.log)
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * root flock -n /run/homelab-containers.lock /usr/local/bin/homelab-containers-discord.py 2>>/var/log/homelab-avisos.log
+0 9 * * * root /usr/local/bin/homelab-backup-discord.py 2>>/var/log/homelab-avisos.log
+30 10 * * * root /usr/local/bin/homelab-ytdlp-discord.py 2>>/var/log/homelab-avisos.log
+*/10 * * * * root /usr/local/bin/homelab-temp-discord.py 2>>/var/log/homelab-avisos.log
