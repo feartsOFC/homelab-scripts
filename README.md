@@ -106,3 +106,5 @@ Os scripts rodam no host Proxmox, com os logs em `/var/log/homelab-avisos.log` e
 nomes, por um arquivo local fora do git).
 
 Licença MIT.
+
+Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
