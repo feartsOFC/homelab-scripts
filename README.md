@@ -8,6 +8,13 @@ Tudo em **Python 3 da biblioteca padrão** ou bash, sem instalar nada além do q
 avisos vão para canais do Discord por webhook. Cada script tem no topo um comentário dizendo o que faz, quem o
 chama e como testar (`--teste`).
 
+![O que roda no host: backup, vigia e diagnóstico](docs/img/fluxo.png)
+
+| Uma noite no canal de alertas |
+|---|
+| ![Avisos no Discord](docs/img/discord.png) |
+| <sub>Ilustração: mensagens no formato exato dos scripts, com valores de exemplo. O diagrama acima usa o [kit visual do painel-telemetria](https://github.com/feartsOFC/painel-telemetria/tree/main/estetica).</sub> |
+
 ## O que tem
 
 ### Avisos no Discord
