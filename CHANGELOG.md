@@ -2,6 +2,17 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.3.0] — 02/12/2026
+
+### Novo
+- `homelab-testar.py`: verificação do homelab antes e depois de qualquer mudança (`antes` guarda uma foto, `depois`
+  compara e aponta o que piorou), em três grupos — estático, vivo e previsão. Cada teste vem de um problema que já
+  aconteceu aqui (uTP derrubando a internet, `+x` perdido no cron, regra do diagnóstico que nunca casava, rede-guarda no
+  minuto do speedtest, JSON truncado, `.bak` esquecido…) ou que dá para ver chegando (SMART, disco enchendo, certificado,
+  cota de API, kernel novo sem reboot). Só lê; `--discord` avisa só o que é novo.
+- `tests/`: 29 testes de unidade (gravação atômica, `quser` em inglês/português, dono do modo cópia depois de reboot,
+  disco configurável, regras do `claude -p`, crons, teste de restauração sem data fixa e a lógica do próprio testar).
+
 ## [1.2.0] — 02/12/2026
 
 ### Novo

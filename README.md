@@ -47,6 +47,13 @@ chama e como testar (`--teste`).
 | `homelab-claude-diagnostico.py` | roda o **Claude Code em modo headless e só leitura** (`claude -p` com lista de ferramentas permitidas e proibidas), manda o relatório (o que aconteceu, evidências, causa provável, correção proposta) no Discord; no máximo 1× a cada 6 h por alerta e 4 por dia |
 | `homelab-energia.py` | potência real do iMac pelo sensor SMC da Apple e custo na Tarifa Branca (tarifas da ANEEL, com tributos); imprime JSON para o painel |
 
+### Testes antes e depois de mudar algo
+
+| Arquivo | O que faz |
+|---|---|
+| `homelab-testar.py` | 40 verificações só de leitura em 3 grupos. **estatico** (antes de aplicar): sintaxe, crons apontando para arquivos executáveis, regras do diagnóstico, padrões que já deram problema, testes de unidade de todos os projetos, repositório = produção, git com versão. **vivo** (depois): CTs, containers, sites `.home`, DNS, fuso, systemd, estados JSON, modo cópia preso, logs, qBit só TCP, backups, webhooks, Tailscale, memória/PSI, disco, `.bak` esquecidos e as correções antigas que não podem voltar. **previsao**: SMART, quando cada disco enche (tendência), certificados (Proxmox, Caddy e a raiz instalada nos aparelhos), kernel pendente, reinícios abruptos, temperatura, logs/imagens crescendo, cotas (Cito, ML, Oracle), coletas com falha e o que muda na migração de hardware. `homelab-testar antes` guarda uma foto; `homelab-testar depois` compara e aponta **regressões**. `--discord` manda só problema novo (lembra de novo depois de 7 dias). |
+| `tests/` | testes de unidade dos scripts (`python3 -m unittest discover -s tests -t .`; `HOMELAB_BIN=/usr/local/bin` testa a produção) |
+
 ### Outros
 
 | Arquivo | O que faz |

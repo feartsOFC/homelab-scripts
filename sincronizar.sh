@@ -9,7 +9,7 @@ mkdir -p bin cron systemd ferramentas
 for f in homelab-backup-discord.py homelab-boot-discord.py homelab-claude-diagnostico.py homelab-containers-discord.py \
          homelab-copia-windows.py homelab-energia.py homelab-kuma-gatilho.py homelab_comum.py homelab_modo_copia.py homelab-rede-guarda.py \
          homelab-temp-discord.py homelab-teste-restauracao.sh homelab-trava-discord.py homelab-vzdump-hook.sh \
-         homelab-ytdlp-discord.py; do
+         homelab-ytdlp-discord.py homelab-testar.py; do
   cp -p "/usr/local/bin/$f" bin/
 done
 for c in homelab-avisos homelab-autonomo homelab-fstrim; do cp -p "/etc/cron.d/$c" "cron/$c"; done
