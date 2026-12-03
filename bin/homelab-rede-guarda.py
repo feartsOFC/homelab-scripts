@@ -9,14 +9,19 @@ Com gatilho: se o qBit (CT206) tem torrents rodando, para todos, espera 40 s e m
   - não melhorou → retoma os torrents e chama o diagnóstico automático do Claude (só leitura).
 Sem torrent ativo → chama direto o diagnóstico. Caso de 25/11/2026 (uTP do torrent GTA6).
 Criado em 26/11/2026 a pedido do usuário. --teste = mostra as medições sem agir.
+02/12/2026: o ping alto só conta na 2ª medição seguida (uma rodada sozinha era soluço ou o speedtest horário
+do CT208 ocupando a internet às :00 — o cron agora também pula esse minuto); os dois pings rodam juntos.
 """
-import json, re, statistics, subprocess, sys, time, urllib.parse, urllib.request
+import re, statistics, subprocess, sys, time, urllib.parse, urllib.request
+import json
+
+sys.path.append("/usr/local/bin")
+from homelab_comum import discord, em_paralelo, log as _log, no_ct_json  # noqa: E402
 
 PING_ALTO = 40          # ms
 DOWN_MIN = 100          # Mbit/s (escolhido por padrão; usuário não definiu)
 QBIT = "http://192.168.1.36:8080/api/v2"   # LAN sem login (whitelist 192.168.1.0/24)
-ENV, VAR = "/root/discord-webhooks.env", "DISCORD_PROXMOX_ALERTAS"
-LOG = "/var/log/homelab-avisos.log"
+VAR = "DISCORD_PROXMOX_ALERTAS"
 ESTADO = "/var/lib/homelab-avisos/rede-guarda.json"
 DIAG = "/usr/local/bin/homelab-claude-diagnostico.py"
 PARADOS = {"stoppedDL", "stoppedUP", "pausedDL", "pausedUP", "error", "missingFiles",
@@ -30,33 +35,25 @@ print(json.dumps(r and {"id": r[0], "quando": r[1], "down": round((r[2] or 0) * 
 
 
 def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + "rede-guarda: " + msg + "\n")
+    _log(msg, "rede-guarda")
 
 
 def enviar(texto):
-    url = next(l.split("=", 1)[1].strip().strip('"') for l in open(ENV) if l.startswith(VAR + "="))
-    req = urllib.request.Request(url, data=json.dumps({"username": "Homelab · guarda da rede",
-                                 "content": texto[:1990]}).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-    urllib.request.urlopen(req, timeout=15).read()
+    discord(VAR, texto[:1990], "Homelab · guarda da rede")
+
+
+def _ping_um(alvo):
+    r = subprocess.run(["ping", "-c", "15", "-i", "0.3", "-W", "2", "-q", alvo], capture_output=True, text=True)
+    m = re.search(r"= [\d.]+/([\d.]+)/", r.stdout)
+    return float(m.group(1)) if m else 999.0
 
 
 def ping():
-    medias = []
-    for alvo in ("1.1.1.1", "8.8.8.8"):
-        r = subprocess.run(["ping", "-c", "15", "-i", "0.3", "-W", "2", "-q", alvo], capture_output=True, text=True)
-        m = re.search(r"= [\d.]+/([\d.]+)/", r.stdout)
-        medias.append(float(m.group(1)) if m else 999.0)
-    return round(statistics.mean(medias), 1)
+    return round(statistics.mean(em_paralelo(_ping_um, ("1.1.1.1", "8.8.8.8"))), 1)
 
 
 def speedtest():
-    try:
-        r = subprocess.run(["pct", "exec", "208", "--", "python3", "-c", SPEEDTEST], capture_output=True, text=True, timeout=40)
-        return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
-    except Exception:
-        return None
+    return no_ct_json(208, SPEEDTEST)
 
 
 def qbit(caminho, dados=None):
@@ -87,14 +84,16 @@ def main():
     st = speedtest()
     st_novo = bool(st and st["id"] != est.get("speedtest_id"))
     motivos = []
-    if p > PING_ALTO:
-        motivos.append(f"ping médio {p} ms (limite {PING_ALTO})")
+    alto_antes = est.get("ping_alto", False)
+    est["ping_alto"] = p > PING_ALTO
+    if p > PING_ALTO and alto_antes:  # 2 rodadas seguidas (~5 min): não é soluço
+        motivos.append(f"ping médio {p} ms (limite {PING_ALTO}, 2 medições seguidas)")
     if st_novo and st["down"] < DOWN_MIN:
         motivos.append(f"speedtest {st['quando']} = {st['down']} Mbit/s (limite {DOWN_MIN})")
     if st:
         est["speedtest_id"] = st["id"]
     if teste:
-        print(f"ping={p} ms, speedtest={st}, motivos={motivos}")
+        print(f"ping={p} ms (alto na rodada anterior: {alto_antes}), speedtest={st}, motivos={motivos}")
         return
     if not motivos or time.time() - est.get("ultima_acao", 0) < 1800:
         json.dump(est, open(ESTADO, "w"))

@@ -1,0 +1,103 @@
+"""Funções comuns dos scripts do homelab no host (/usr/local/bin). Criado em 02/12/2026.
+
+- log(): linha com data em /var/log/homelab-avisos.log
+- discord(): envia texto a um webhook de /root/discord-webhooks.env (quebra em blocos de 1900 caracteres)
+- no_ct()/no_ct_json(): roda um comando dentro de um CT com lxc-attach. É o que o `pct exec` faz por baixo,
+  sem os ~0,8 s de CPU que o pct (Perl) gasta para carregar a cada chamada.
+- cts_rodando()/ct_rodando(): CTs ligados, sem passar pelo `pct list`/`pct status` (mesmo motivo).
+- em_paralelo(): roda uma função para cada item ao mesmo tempo (threads) e devolve na mesma ordem.
+
+Os scripts com `#!/usr/bin/python3 -I` não enxergam a própria pasta: antes do import, fazem
+sys.path.append("/usr/local/bin").
+"""
+import json
+import subprocess
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+ENV = "/root/discord-webhooks.env"
+LOG = "/var/log/homelab-avisos.log"
+
+
+def log(msg, prefixo=""):
+    with open(LOG, "a") as f:
+        f.write(time.strftime("%F %T ") + (prefixo + ": " if prefixo else "") + msg + "\n")
+
+
+def webhook(var):
+    for linha in open(ENV):
+        if linha.startswith(var + "="):
+            return linha.split("=", 1)[1].strip().strip('"')
+    raise SystemExit(f"{var} não encontrado em {ENV}")
+
+
+def discord(var, texto, usuario, pausa=1.0):
+    """Manda `texto` ao webhook `var`. Texto longo vai em blocos de até 1900 caracteres, quebrando em linha
+    quando dá. Erro de rede sobe como exceção (quem chama decide se tenta de novo)."""
+    url = webhook(var)
+    blocos, atual = [], ""
+    for linha in texto.split("\n"):
+        while len(linha) > 1900:  # linha sozinha maior que o limite: corta
+            if atual:
+                blocos.append(atual)
+                atual = ""
+            blocos.append(linha[:1900])
+            linha = linha[1900:]
+        if atual and len(atual) + 1 + len(linha) > 1900:
+            blocos.append(atual)
+            atual = ""
+        atual = atual + "\n" + linha if atual else linha
+    if atual:
+        blocos.append(atual)
+    for i, bloco in enumerate(blocos):
+        if i:
+            time.sleep(pausa)
+        req = urllib.request.Request(url, data=json.dumps({"username": usuario, "content": bloco}).encode(),
+                                     headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
+        urllib.request.urlopen(req, timeout=15).read()
+
+
+def no_ct(ct, cmd, timeout=60, **kw):
+    """subprocess.run(cmd) dentro do CT (lista de argumentos), com o ambiente limpo do CT."""
+    return subprocess.run(["lxc-attach", "-n", str(ct), "--clear-env", "--"] + list(cmd),
+                          capture_output=True, text=True, timeout=timeout, **kw)
+
+
+def no_ct_json(ct, codigo, timeout=40):
+    """Roda um trecho Python dentro do CT e devolve o JSON que ele imprimir (ou None)."""
+    try:
+        r = no_ct(ct, ["python3", "-c", codigo], timeout=timeout)
+        return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+    except Exception:
+        return None
+
+
+def ct_rodando(ct):
+    r = subprocess.run(["lxc-info", "-n", str(ct), "-s", "-H"], capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip() == "RUNNING"
+
+
+def cts_rodando():
+    """[(id, hostname)] dos CTs ligados, em ordem de id."""
+    ids = subprocess.run(["lxc-ls", "--running", "-1"], capture_output=True, text=True, check=True).stdout.split()
+    saida = []
+    for ct in sorted(i for i in ids if i.isdigit()):
+        nome = ct
+        try:
+            for linha in open(f"/etc/pve/lxc/{ct}.conf"):
+                if linha.startswith("hostname:"):
+                    nome = linha.split(":", 1)[1].strip()
+                    break
+        except OSError:
+            pass
+        saida.append((ct, nome))
+    return saida
+
+
+def em_paralelo(func, itens, maximo=6):
+    itens = list(itens)
+    if not itens:
+        return []
+    with ThreadPoolExecutor(max_workers=min(maximo, len(itens))) as pool:
+        return list(pool.map(func, itens))

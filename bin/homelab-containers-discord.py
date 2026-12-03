@@ -4,58 +4,27 @@
 # Roda no host a cada 5 min (/etc/cron.d/homelab-avisos). Estado em /var/lib/homelab-avisos/.
 # Uso: homelab-containers-discord.py [--teste]
 import json
-import subprocess
 import sys
-import time
-import urllib.request
 
-ENV = "/root/discord-webhooks.env"
+sys.path.append("/usr/local/bin")
+from homelab_comum import cts_rodando, discord, em_paralelo, log, no_ct  # noqa: E402
+
 VAR = "DISCORD_KUMA"  # canal #status
 STATE = "/var/lib/homelab-avisos/containers.json"
-LOG = "/var/log/homelab-avisos.log"
 INSPECT = ("ids=$(docker ps -aq 2>/dev/null) || exit 3; [ -z \"$ids\" ] && exit 0; "
            "docker inspect --format '{{.Name}}|{{.State.Status}}|"
            "{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.RestartCount}}|{{.State.ExitCode}}' $ids")
 
 
-def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
-
-
-def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
-
-
 def enviar(linhas):
-    url = webhook()
-    bloco = ""
-    for linha in linhas + [None]:
-        if linha is None or len(bloco) + len(linha) > 1900:
-            if bloco:
-                req = urllib.request.Request(
-                    url, data=json.dumps({"username": "Homelab · containers", "content": bloco}).encode(),
-                    headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-                urllib.request.urlopen(req, timeout=15).read()
-            bloco = ""
-        if linha is not None:
-            bloco += linha + "\n"
-
-
-def cts_rodando():
-    out = subprocess.run(["pct", "list"], capture_output=True, text=True, check=True).stdout
-    for l in out.splitlines()[1:]:
-        p = l.split()
-        if len(p) >= 2 and p[1] == "running":
-            yield p[0], (p[2] if len(p) > 2 else p[0])
+    discord(VAR, "\n".join(linhas), "Homelab · containers")
 
 
 def containers(ctid):
-    r = subprocess.run(["pct", "exec", ctid, "--", "sh", "-c", INSPECT],
-                       capture_output=True, text=True, timeout=60)
+    try:
+        r = no_ct(ctid, ["sh", "-c", INSPECT], timeout=60)
+    except Exception:
+        return None  # CT travado/ocupado: tenta na próxima rodada
     if r.returncode == 127 or "not found" in r.stderr:
         return {}  # CT sem Docker
     if r.returncode != 0:
@@ -89,8 +58,9 @@ def main():
         estado = {}
 
     novo, linhas = {}, []
-    for ctid, nome_ct in cts_rodando():
-        atual = containers(ctid)
+    cts = cts_rodando()
+    # os CTs são consultados ao mesmo tempo (antes, um depois do outro)
+    for (ctid, nome_ct), atual in zip(cts, em_paralelo(lambda c: containers(c[0]), cts)):
         prefixo = f"CT{ctid}/"
         if atual is None:
             novo.update({k: v for k, v in estado.items() if k.startswith(prefixo)})

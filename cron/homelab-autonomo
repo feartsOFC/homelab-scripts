@@ -1,7 +1,8 @@
 # Homelab autônomo (26/11/2026). Log: /var/log/homelab-avisos.log; relatórios do Claude em /var/log/homelab-claude/
 # Guarda da rede: internet lenta por torrent → para o qBit (CT206) sozinho; senão chama o diagnóstico.
+# 02/12/2026: minutos 3,8,…,58 — fora do :00, quando o Speedtest do CT208 ocupa a internet e o ping sobe.
 # Gatilho Kuma: monitor fora (3 batidas DOWN) → diagnóstico do Claude, SÓ LEITURA (6 h por chave, 4/dia).
 # Para desligar tudo: apagar este arquivo.
 PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-*/5 * * * * root flock -n /run/homelab-rede-guarda.lock /usr/local/bin/homelab-rede-guarda.py 2>>/var/log/homelab-avisos.log
+3-58/5 * * * * root flock -n /run/homelab-rede-guarda.lock /usr/local/bin/homelab-rede-guarda.py 2>>/var/log/homelab-avisos.log
 2-59/5 * * * * root flock -n /run/homelab-kuma-gatilho.lock /usr/local/bin/homelab-kuma-gatilho.py 2>>/var/log/homelab-avisos.log

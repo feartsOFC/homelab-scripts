@@ -35,13 +35,14 @@ chama e como testar (`--teste`).
 | `homelab-vzdump-hook.sh` | hook do vzdump (`script:` no `/etc/vzdump.conf`): no fim do job agendado dispara a cópia em segundo plano |
 | `homelab-copia-windows.py` | acorda o PC (Wake-on-LAN), copia os `.tar.zst` novos para um compartilhamento SMB, confere tamanho, mantém 7 diários + 4 semanais, desliga o PC se foi ele que ligou e avisa no Discord |
 | `homelab-teste-restauracao.sh` | restaura o backup mais recente de um CT **a partir da cópia no PC** como um CT temporário sem rede, confere que sobe, apaga só o temporário e avisa |
+| `homelab_comum.py` | módulo comum: log, envio ao Discord, comandos dentro dos CTs com `lxc-attach` (o `pct exec` gasta ~0,8 s de CPU por chamada só para carregar), lista de CTs ligados e execução em paralelo |
 | `homelab_modo_copia.py` | módulo usado pelas cópias longas que leem do HD: pausa os torrents e limita a leitura (`io.max`) durante a cópia, para o resto do servidor não engasgar |
 
 ### Rede, energia e diagnóstico
 
 | Script | O que faz |
 |---|---|
-| `homelab-rede-guarda.py` | cron 5 min: ping alto ou speedtest baixo por causa do torrent → pausa o qBittorrent sozinho e avisa; se não for o torrent, chama o diagnóstico |
+| `homelab-rede-guarda.py` | cron 5 min (fora do minuto :00, hora do speedtest): ping alto em 2 medições seguidas ou speedtest baixo por causa do torrent → pausa o qBittorrent sozinho e avisa; se não for o torrent, chama o diagnóstico |
 | `homelab-kuma-gatilho.py` | cron 5 min: monitor do Uptime Kuma com 3 batidas DOWN seguidas → chama o diagnóstico (vários caindo juntos viram um só) |
 | `homelab-claude-diagnostico.py` | roda o **Claude Code em modo headless e só leitura** (`claude -p` com lista de ferramentas permitidas e proibidas), manda o relatório (o que aconteceu, evidências, causa provável, correção proposta) no Discord; no máximo 1× a cada 6 h por alerta e 4 por dia |
 | `homelab-energia.py` | potência real do iMac pelo sensor SMC da Apple e custo na Tarifa Branca (tarifas da ANEEL, com tributos); imprime JSON para o painel |

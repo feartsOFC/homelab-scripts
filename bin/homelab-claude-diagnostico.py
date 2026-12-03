@@ -7,10 +7,12 @@ Chamado pelo homelab-rede-guarda.py e pelo homelab-kuma-gatilho.py. Roda `claude
 Limites de custo: mesma chave no máximo 1x a cada 6 h; no total 4 execuções por dia.
 Criado em 26/11/2026 a pedido do usuário.
 """
-import fcntl, json, os, subprocess, sys, time, urllib.request
+import fcntl, json, os, subprocess, sys, time
 
-ENV, VAR = "/root/discord-webhooks.env", "DISCORD_PROXMOX_ALERTAS"
-LOG = "/var/log/homelab-avisos.log"
+sys.path.append("/usr/local/bin")
+from homelab_comum import discord, log as _log  # noqa: E402
+
+VAR = "DISCORD_PROXMOX_ALERTAS"
 PASTA = "/var/log/homelab-claude"
 ESTADO = "/var/lib/homelab-avisos/claude-diagnostico.json"
 CLAUDE = "/root/.local/bin/claude"
@@ -51,18 +53,11 @@ Se o problema já tiver se resolvido sozinho, diga isso logo no começo."""
 
 
 def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + "claude-diagnostico: " + msg + "\n")
+    _log(msg, "claude-diagnostico")
 
 
 def enviar(texto):
-    url = next(l.split("=", 1)[1].strip().strip('"') for l in open(ENV) if l.startswith(VAR + "="))
-    for i in range(0, len(texto), 1900):
-        req = urllib.request.Request(url, data=json.dumps({"username": "Claude · diagnóstico",
-                                     "content": texto[i:i + 1900]}).encode(),
-                                     headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-        urllib.request.urlopen(req, timeout=15).read()
-        time.sleep(1)
+    discord(VAR, texto, "Claude · diagnóstico")
 
 
 def main():

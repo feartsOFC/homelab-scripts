@@ -9,36 +9,21 @@ import sys
 import time
 import urllib.request
 
-ENV = "/root/discord-webhooks.env"
+sys.path.append("/usr/local/bin")
+from homelab_comum import discord, log, no_ct  # noqa: E402
+
 VAR = "DISCORD_DIUN"
 STATE = "/var/lib/homelab-avisos/ytdlp.json"
-LOG = "/var/log/homelab-avisos.log"
 CT, CONTAINER = "201", "last-music-bot-lavalink"
 API = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 
 
-def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
-
-
-def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
-
-
 def enviar(texto):
-    req = urllib.request.Request(
-        webhook(), data=json.dumps({"username": "Homelab · yt-dlp", "content": texto}).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-    urllib.request.urlopen(req, timeout=15).read()
+    discord(VAR, texto, "Homelab · yt-dlp")
 
 
 def instalada():
-    r = subprocess.run(["pct", "exec", CT, "--", "docker", "exec", CONTAINER, "/usr/local/bin/yt-dlp", "--version"],
-                       capture_output=True, text=True, timeout=60)
+    r = no_ct(CT, ["docker", "exec", CONTAINER, "/usr/local/bin/yt-dlp", "--version"], timeout=60)
     return r.stdout.strip() if r.returncode == 0 else None
 
 

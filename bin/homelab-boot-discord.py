@@ -8,21 +8,14 @@ import sys
 import time
 import urllib.request
 
-ENV = "/root/discord-webhooks.env"
+sys.path.append("/usr/local/bin")
+from homelab_comum import log, webhook as _webhook  # noqa: E402
+
 VAR = "DISCORD_PROXMOX_ALERTAS"
-LOG = "/var/log/homelab-avisos.log"
-
-
-def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
 
 
 def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
+    return _webhook(VAR)
 
 
 def journal(*args):

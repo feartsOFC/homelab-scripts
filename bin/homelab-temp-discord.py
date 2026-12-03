@@ -10,9 +10,10 @@ import sys
 import time
 import urllib.request
 
-ENV = "/root/discord-webhooks.env"
+sys.path.append("/usr/local/bin")
+from homelab_comum import log, webhook as _webhook  # noqa: E402
+
 VAR = "DISCORD_PROXMOX_ALERTAS"
-LOG = "/var/log/homelab-avisos.log"
 STATE = "/var/lib/homelab/temp-alert.json"
 
 # limites (°C) / cooldown de reenvio (segundos)
@@ -21,16 +22,8 @@ NVME_WARN, NVME_CRIT = 70, 78
 COOLDOWN = {"alerta": 3600, "critico": 1800}  # re-avisa a cada 1h / 30min enquanto durar
 
 
-def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
-
-
 def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
+    return _webhook(VAR)
 
 
 def load_state():

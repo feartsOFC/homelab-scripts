@@ -11,30 +11,16 @@ import sys
 import time
 import urllib.request
 
-ENV = "/root/discord-webhooks.env"
+sys.path.append("/usr/local/bin")
+from homelab_comum import discord, log  # noqa: E402
+
 VAR = "DISCORD_PROXMOX_BACKUP"
 STATE = "/var/lib/homelab-avisos/backup.json"
-LOG = "/var/log/homelab-avisos.log"
 LIMITE_H = 26
 
 
-def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + msg + "\n")
-
-
-def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
-
-
 def enviar(texto):
-    req = urllib.request.Request(
-        webhook(), data=json.dumps({"username": "Homelab · backup", "content": texto}).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-    urllib.request.urlopen(req, timeout=15).read()
+    discord(VAR, texto, "Homelab · backup")
 
 
 def pvesh(path, *args):
