@@ -7,7 +7,7 @@ import json
 import sys
 
 sys.path.append("/usr/local/bin")
-from homelab_comum import cts_rodando, discord, em_paralelo, log, no_ct  # noqa: E402
+from homelab_comum import cts_rodando, discord, em_paralelo, gravar_json, log, no_ct  # noqa: E402
 
 VAR = "DISCORD_KUMA"  # canal #status
 STATE = "/var/lib/homelab-avisos/containers.json"
@@ -86,8 +86,7 @@ def main():
         except Exception as e:
             log(f"ERRO ao enviar ao Discord ({e}); tento de novo na próxima rodada: " + " | ".join(linhas))
             return  # não grava o estado, para reenviar
-    with open(STATE, "w") as f:
-        json.dump(novo, f, indent=1, sort_keys=True)
+    gravar_json(STATE, novo, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":

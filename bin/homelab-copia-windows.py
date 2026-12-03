@@ -23,11 +23,12 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
-import urllib.request
 
 sys.path.append("/usr/local/bin")  # -I tira a pasta do script do sys.path
 import homelab_modo_copia as modo_copia  # noqa: E402  pausa torrents + limite de leitura (28/11/2026)
+from homelab_comum import discord, em_uso, log as _log  # noqa: E402
 
 PC_IP = "192.168.1.20"
 PC_MAC = "001122334455"
@@ -45,9 +46,7 @@ HOST_ITENS = ["/etc/pve", "/etc/network/interfaces", "/etc/hosts", "/etc/cron.d"
               "/etc/apt/sources.list.d", "/usr/local/bin", "/etc/systemd/system", "/root/.win-backup.cred"]
 ROOT_GLOBS = ["*.sh", "*.py", "*.md", "*.html", "*.txt", "*.env", "*.crt"]
 
-ENV = "/root/discord-webhooks.env"
 VAR = "DISCORD_PROXMOX_BACKUP"
-LOG = "/var/log/homelab-avisos.log"
 # CT204 tem a chave SSH do Wake Center autorizada no PC Bruno (usuário usuario)
 SSH = ["pct", "exec", "204", "--", "ssh", "-i", "/opt/wake-center/ssh/id_ed25519",
        "-o", "UserKnownHostsFile=/opt/wake-center/ssh/known_hosts", "-o", "BatchMode=yes",
@@ -56,19 +55,28 @@ DUMP_RE = re.compile(r"^vzdump-(lxc|qemu)-(\d+)-(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d
 
 
 def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + "[copia-windows] " + msg + "\n")
+    _log(msg, "copia-windows")
 
 
 def enviar(texto):
     try:
-        url = next(l.split("=", 1)[1].strip().strip('"') for l in open(ENV) if l.startswith(VAR + "="))
-        req = urllib.request.Request(
-            url, data=json.dumps({"username": "Homelab · backup", "content": texto}).encode(),
-            headers={"Content-Type": "application/json", "User-Agent": "homelab-avisos"})
-        urllib.request.urlopen(req, timeout=15).read()
+        discord(VAR, texto, "Homelab · backup")
     except Exception as e:
         log(f"falha ao avisar no Discord: {e}")
+
+
+def desligar_pc():
+    """Desliga o PC que o script ligou — menos se alguém começou a usar no meio da cópia (quser: sessão ativa
+    com teclado/mouse nos últimos 15 min). Devolve o texto para o aviso."""
+    try:
+        q = subprocess.run(SSH + ["quser"], capture_output=True, text=True, errors="replace", timeout=60)
+        if em_uso(q.stdout):
+            log("PC Bruno ficou ligado: tem alguém usando")
+            return " PC ficou ligado (tem alguém usando)."
+        r = subprocess.run(SSH + ["shutdown.exe /s /t 60"], capture_output=True, timeout=60)
+        return " PC desligado de novo." if r.returncode == 0 else " Não consegui desligar o PC."
+    except subprocess.TimeoutExpired:
+        return " Não consegui desligar o PC."
 
 
 def porta_aberta(porta=445, timeout=3):
@@ -201,14 +209,14 @@ def pacote_host():
     pasta = os.path.join(MNT, "host")
     os.makedirs(pasta, exist_ok=True)
     nome = os.path.join(pasta, time.strftime("%Y-%m-%d") + ".tar.zst")
-    tmp_tar = "/tmp/homelab-host.tar"
-    with tarfile.open(tmp_tar, "w") as t:
-        for item in HOST_ITENS + sorted(p for g in ROOT_GLOBS for p in glob.glob("/root/" + g)):
-            if os.path.exists(item):
-                t.add(item, filter=lambda ti: None if ti.name.endswith((".parcial", "__pycache__")) else ti)
-    subprocess.run(["zstd", "-q", "-f", "--rm", tmp_tar, "-o", tmp_tar + ".zst"], check=True)
-    copiar(tmp_tar + ".zst", nome)
-    os.remove(tmp_tar + ".zst")
+    with tempfile.TemporaryDirectory(prefix="homelab-host-") as tmp:  # some sozinho mesmo se a cópia falhar
+        tmp_tar = os.path.join(tmp, "host.tar")
+        with tarfile.open(tmp_tar, "w") as t:
+            for item in HOST_ITENS + sorted(p for g in ROOT_GLOBS for p in glob.glob("/root/" + g)):
+                if os.path.exists(item):
+                    t.add(item, filter=lambda ti: None if ti.name.endswith((".parcial", "__pycache__")) else ti)
+        subprocess.run(["zstd", "-q", "-f", "--rm", tmp_tar, "-o", tmp_tar + ".zst"], check=True)
+        copiar(tmp_tar + ".zst", nome)
     limite = time.time() - KEEP_HOST_DIAS * 86400
     for p in glob.glob(os.path.join(pasta, "*.tar.zst")):
         if os.path.getmtime(p) < limite:
@@ -281,8 +289,7 @@ def main():
            f"{apagados} antigos apagados. Ocupando {usado_gb:.0f} GB, {livre_gb:.0f} GB livres no SSD.")
     log(msg)
     if desligar_no_fim:
-        subprocess.run(SSH + ["shutdown.exe /s /t 60"], capture_output=True, timeout=60)
-        msg += " PC desligado de novo."
+        msg += desligar_pc()
     enviar(msg)
 
 
@@ -301,11 +308,7 @@ if __name__ == "__main__":
         log(f"FALHOU: {e} {err}".strip())
         extra = ""
         if ESTADO["acordou"]:  # foi acordado só para a cópia: não deixa ligado à toa
-            try:
-                r = subprocess.run(SSH + ["shutdown.exe /s /t 60"], capture_output=True, timeout=60)
-                extra = " PC desligado de novo." if r.returncode == 0 else " Não consegui desligar o PC."
-            except subprocess.TimeoutExpired:
-                extra = " Não consegui desligar o PC."
+            extra = desligar_pc()
         enviar(f"⚠️ Cópia do backup para o PC Bruno falhou: {e} {err}".strip()[:1850]
                + extra + "\nO backup local das 02:30 não é afetado; amanhã tenta de novo.")
         sys.exit(1)

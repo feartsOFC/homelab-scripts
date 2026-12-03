@@ -1,10 +1,11 @@
 #!/bin/bash
-# Teste de restauração a partir da cópia no PC Bruno (autorizado pelo usuário para 31/10/2026).
+# Teste de restauração a partir da cópia no PC Bruno (1ª vez em 31/10/2026; desde 02/12/2026 sem datas fixas:
+# pode ser reaproveitado, ex. teste mensal — confere as cópias das 2 últimas madrugadas e registra na seção do dia).
 # Restaura o backup mais recente do CT209 que está em //192.168.1.20/homelab-backup como CT temporário 299,
 # sem rede e sem onboot, confere que sobe, apaga só o 299, desliga o PC se foi acordado para isso e
 # avisa no canal de backup do Discord. O CT209 original não é tocado.
 # Roda uma vez pelo /etc/cron.d/homelab-teste-restauracao, que se apaga no fim. Resultado também em
-# /root/teste-restauracao-ct209.txt e no /root/mudancas-homelab.md (seção 31/10).
+# /root/teste-restauracao-ct209.txt e no /root/mudancas-homelab.md (seção do dia em que rodou).
 set -u
 ORIGEM=209; TESTE=299
 PC=192.168.1.20; MAC=001122334455
@@ -26,15 +27,16 @@ discord() {
 porta() { timeout 3 bash -c "</dev/tcp/$PC/445" 2>/dev/null; }
 
 registrar() {
-    python3 - "$1" "$OUT" <<'E'
+    python3 - "$1" "$OUT" "$(date +%d/%m/%Y)" <<'E'
 import sys
 p = "/root/mudancas-homelab.md"; s = open(p).read()
 item = (f"### Teste de restauração do CT209 a partir do PC Bruno (automático)\n- Resultado: {sys.argv[1]}.\n"
         f"- Feito por `/usr/local/bin/homelab-teste-restauracao.sh` (cron de uma vez, já apagado); saída completa em `{sys.argv[2]}`.\n\n")
-if "## 31/10/2026\n\n" in s:
-    s = s.replace("## 31/10/2026\n\n", "## 31/10/2026\n\n" + item, 1)
+sec = f"## {sys.argv[3]}\n\n"
+if sec in s:
+    s = s.replace(sec, sec + item, 1)
 else:
-    s = s.replace("---\n\n## ", "---\n\n## 31/10/2026\n\n" + item + "## ", 1)
+    s = s.replace("---\n\n## ", "---\n\n" + sec + item + "## ", 1)
 open(p, "w").write(s)
 E
 }
@@ -61,10 +63,12 @@ falhou() {
     exit 1
 }
 
-# 1. cópias automáticas das madrugadas de 30 e 31/10
-echo "--- cópias automáticas:"; grep '\[copia-windows\]' /var/log/homelab-avisos.log | tail -3
-if [ "$(grep '\[copia-windows\] 💾' /var/log/homelab-avisos.log | grep -cE '^2026-10-(30 0[2-9]|31 0[2-9])')" -ge 2 ] &&
-   ! grep '\[copia-windows\]' /var/log/homelab-avisos.log | grep -qE '^2026-10-3[01] .*FALHOU'; then
+# 1. cópias automáticas das 2 últimas madrugadas (prefixo antigo "[copia-windows]" e novo "copia-windows:", 02/12/2026)
+COPIA='(\[copia-windows\]|copia-windows:)'
+DIAS="^($(date -d yesterday +%F)|$(date +%F)) 0[2-9]"
+echo "--- cópias automáticas:"; grep -E "$COPIA" /var/log/homelab-avisos.log | tail -3
+if [ "$(grep -E "$COPIA 💾" /var/log/homelab-avisos.log | grep -cE "$DIAS")" -ge 2 ] &&
+   ! grep -E "$COPIA" /var/log/homelab-avisos.log | grep -E "$DIAS" | grep -q FALHOU; then
     rm -f /etc/vzdump.conf.bak && echo "duas cópias automáticas ok: /etc/vzdump.conf.bak apagado"
 else
     echo "cópias automáticas não confirmadas: /etc/vzdump.conf.bak mantido"

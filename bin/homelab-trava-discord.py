@@ -15,7 +15,6 @@ import threading
 import time
 import urllib.request
 
-ENV = "/root/discord-webhooks.env"
 VAR = "DISCORD_PROXMOX_ALERTAS"
 LOG = "/var/log/homelab-avisos.log"
 SONDA = "/var/lib/homelab-avisos/sonda-disco"
@@ -39,14 +38,10 @@ def log(msg):
         pass
 
 
-def webhook():
-    for line in open(ENV):
-        if line.startswith(VAR + "="):
-            return line.split("=", 1)[1].strip().strip('"')
-    raise SystemExit(f"{VAR} não encontrado em {ENV}")
+sys.path.append("/usr/local/bin")
+from homelab_comum import webhook  # noqa: E402  (log e envio ficam aqui: não podem depender do disco na trava)
 
-
-URL = webhook()
+URL = webhook(VAR)
 threading.stack_size(512 * 1024)  # com mlockall cada pilha de 8 MB ficaria inteira na RAM
 CTX = ssl.create_default_context()  # certificados carregados agora, não durante a trava
 

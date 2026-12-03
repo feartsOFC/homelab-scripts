@@ -6,11 +6,17 @@
   sem os ~0,8 s de CPU que o pct (Perl) gasta para carregar a cada chamada.
 - cts_rodando()/ct_rodando(): CTs ligados, sem passar pelo `pct list`/`pct status` (mesmo motivo).
 - em_paralelo(): roda uma função para cada item ao mesmo tempo (threads) e devolve na mesma ordem.
+- em_uso(): lê a saída do `quser` do Windows e diz se alguém está usando o PC (antes de desligar um PC
+  que um worker ligou).
+- gravar_json(): grava um estado em .tmp e troca de uma vez (disco cheio ou queda no meio não deixa o arquivo
+  truncado, que seria lido como vazio e repetiria avisos).
 
 Os scripts com `#!/usr/bin/python3 -I` não enxergam a própria pasta: antes do import, fazem
 sys.path.append("/usr/local/bin").
 """
 import json
+import os
+import re
 import subprocess
 import time
 import urllib.request
@@ -95,9 +101,45 @@ def cts_rodando():
     return saida
 
 
+def gravar_json(arq, dado, **kw):
+    os.makedirs(os.path.dirname(arq) or ".", exist_ok=True)
+    tmp = f"{arq}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(dado, f, **kw)
+    os.replace(tmp, arq)
+
+
 def em_paralelo(func, itens, maximo=6):
     itens = list(itens)
     if not itens:
         return []
     with ThreadPoolExecutor(max_workers=min(maximo, len(itens))) as pool:
         return list(pool.map(func, itens))
+
+
+OCIOSO_EM_USO_MIN = 15
+
+
+def ocioso_min(t):
+    """Coluna de ocioso do quser: "none"/"nenhum"/"." = 0; "5" = 5 min; "1:05" = 65; "2+03:00" = 2 dias e 3 h."""
+    t = t.strip().lower()
+    if t in ("none", "nenhum", "nenhuma", "."):
+        return 0
+    m = re.fullmatch(r"(?:(\d+)\+)?(?:(\d+):)?(\d+)", t)
+    if not m:
+        return None
+    d, h, mi = (int(x) if x else 0 for x in m.groups())
+    return d * 1440 + h * 60 + mi
+
+
+def em_uso(saida_quser, limite_min=OCIOSO_EM_USO_MIN):
+    """True se há sessão ativa no Windows com uso (teclado/mouse) nos últimos `limite_min` minutos.
+    Entende o quser em inglês (Active) e em português (Ativo)."""
+    for linha in saida_quser.splitlines()[1:]:
+        cols = linha.lstrip(">").split()
+        for i, c in enumerate(cols[:-1]):
+            if c.lower() in ("active", "ativo", "ativa"):
+                o = ocioso_min(cols[i + 1])
+                if o is None or o < limite_min:
+                    return True
+    return False

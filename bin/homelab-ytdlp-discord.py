@@ -10,7 +10,7 @@ import time
 import urllib.request
 
 sys.path.append("/usr/local/bin")
-from homelab_comum import discord, log, no_ct  # noqa: E402
+from homelab_comum import discord, gravar_json, log, no_ct  # noqa: E402
 
 VAR = "DISCORD_DIUN"
 STATE = "/var/lib/homelab-avisos/ytdlp.json"
@@ -63,8 +63,7 @@ def main():
             log(f"ERRO ao avisar yt-dlp ({e})")
             return
         avisada = nova
-    with open(STATE, "w") as f:
-        json.dump({"instalada": atual, "ultima": nova, "avisada": avisada, "verificado": time.strftime("%F %T")}, f)
+    gravar_json(STATE, {"instalada": atual, "ultima": nova, "avisada": avisada, "verificado": time.strftime("%F %T")})
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ import re, statistics, subprocess, sys, time, urllib.parse, urllib.request
 import json
 
 sys.path.append("/usr/local/bin")
-from homelab_comum import discord, em_paralelo, log as _log, no_ct_json  # noqa: E402
+from homelab_comum import discord, em_paralelo, gravar_json, log as _log, no_ct_json  # noqa: E402
 
 PING_ALTO = 40          # ms
 DOWN_MIN = 100          # Mbit/s (escolhido por padrão; usuário não definiu)
@@ -96,12 +96,12 @@ def main():
         print(f"ping={p} ms (alto na rodada anterior: {alto_antes}), speedtest={st}, motivos={motivos}")
         return
     if not motivos or time.time() - est.get("ultima_acao", 0) < 1800:
-        json.dump(est, open(ESTADO, "w"))
+        gravar_json(ESTADO, est)
         return
 
     motivo = "; ".join(motivos)
     est["ultima_acao"] = time.time()
-    json.dump(est, open(ESTADO, "w"))
+    gravar_json(ESTADO, est)
     try:
         ts = json.loads(qbit("/torrents/info"))
     except Exception as e:

@@ -11,7 +11,7 @@ import time
 import urllib.request
 
 sys.path.append("/usr/local/bin")
-from homelab_comum import log, webhook as _webhook  # noqa: E402
+from homelab_comum import gravar_json, log, webhook as _webhook  # noqa: E402
 
 VAR = "DISCORD_PROXMOX_ALERTAS"
 STATE = "/var/lib/homelab/temp-alert.json"
@@ -34,9 +34,7 @@ def load_state():
 
 
 def save_state(st):
-    import os
-    os.makedirs("/var/lib/homelab", exist_ok=True)
-    json.dump(st, open(STATE, "w"))
+    gravar_json(STATE, st)
 
 
 def sensors():

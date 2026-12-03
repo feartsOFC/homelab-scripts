@@ -6,7 +6,7 @@ Usado pelas cópias que leem do HD (sda) do host:
 
 O que faz:
   1. inicio(): pausa os torrents ATIVOS do qBit (CT206) e anota os hashes em ESTADO. Várias cópias ao mesmo tempo
-     dividem a mesma pausa (lista de donos por PID).
+     dividem a mesma pausa (lista de donos "pid:início do processo").
   2. Vigia (thread): a cada 10 s lê a pressão de disco dos CTs (/sys/fs/cgroup/lxc/io.pressure, "full avg10").
      Se ficar ≥ PSI_LIMITE% por PSI_SEGUIDAS leituras seguidas mesmo com os torrents pausados, limita a leitura das
      cópias no sda em degraus (DEGRAUS_MB) — systemctl set-property na fatia homelab-copia.slice.
@@ -26,11 +26,12 @@ import time
 import urllib.parse
 import urllib.request
 
+from homelab_comum import log as _log  # quem importa este módulo já pôs /usr/local/bin no sys.path
+
 QBIT = "http://192.168.1.36:8080/api/v2"   # LAN sem login (whitelist 192.168.1.0/24)
 ESTADO = "/var/lib/homelab-avisos/modo-copia.json"
-LOG = "/var/log/homelab-avisos.log"
 SLICE = "homelab-copia.slice"
-DISCO = "/dev/sda"
+DISCO = os.environ.get("HOMELAB_DISCO_COPIA", "/dev/sda")  # HD onde ficam os CTs/torrents (mudar na migração)
 PSI = "/sys/fs/cgroup/lxc/io.pressure"
 PSI_LIMITE = 25.0       # % de tempo com os CTs todos parados esperando disco (normal ~2-5%; 27/11 21h57: 65%)
 PSI_SEGUIDAS = 6        # leituras de 10 s → ~1 min saturado antes de limitar
@@ -44,8 +45,7 @@ _parar_vigia = threading.Event()
 
 
 def log(msg):
-    with open(LOG, "a") as f:
-        f.write(time.strftime("%F %T ") + "modo-copia: " + msg + "\n")
+    _log(msg, "modo-copia")
 
 
 def qbit(caminho, dados=None):
@@ -68,14 +68,32 @@ def _gravar(est):
     os.replace(tmp, ESTADO)
 
 
-def _vivo(pid):
+def _inicio_proc(pid):
+    """Momento em que o processo começou (campo 22 do /proc/<pid>/stat, em ticks desde o boot) ou None."""
     try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def _eu():
+    """Identidade do dono: "pid:início". Só o PID não basta: depois de um reboot no meio de uma cópia, o estado em
+    /var/lib sobrevive e o PID pode ser de outro processo — o modo cópia ficaria preso ligado (02/12/2026)."""
+    return f"{os.getpid()}:{_inicio_proc(os.getpid())}"
+
+
+def _vivo(dono):
+    if isinstance(dono, int):  # estado gravado antes de 02/12/2026 (só o PID)
+        try:
+            os.kill(dono, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+    pid, _, inicio = str(dono).partition(":")
+    return pid.isdigit() and _inicio_proc(int(pid)) == inicio
 
 
 def _travar():
@@ -86,9 +104,17 @@ def _travar():
 
 
 def _limite(mb):
+    """Limite de leitura das cópias no DISCO. Se o disco mudar (ex.: migração para o Xeon) o systemd recusa:
+    avisa no log em vez de seguir achando que limitou."""
+    if mb and not os.path.exists(DISCO):
+        log(f"AVISO: {DISCO} não existe — limite de {mb} MB/s NÃO aplicado (ajuste DISCO/HOMELAB_DISCO_COPIA)")
+        return False
     valor = f"{DISCO} {mb}M" if mb else ""
-    subprocess.run(["systemctl", "set-property", "--runtime", SLICE, f"IOReadBandwidthMax={valor}"],
-                   capture_output=True, timeout=30)
+    r = subprocess.run(["systemctl", "set-property", "--runtime", SLICE, f"IOReadBandwidthMax={valor}"],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        log(f"AVISO: systemctl set-property falhou ({r.stderr.strip()[-150:]}) — limite {mb or 'nenhum'} não aplicado")
+    return r.returncode == 0
 
 
 def _retomar(est, motivo):
@@ -147,7 +173,7 @@ def inicio(quem):
         est = _ler()
         est["donos"] = [p for p in est.get("donos", []) if _vivo(p)]
         primeiro = not est["donos"]
-        est["donos"].append(os.getpid())
+        est["donos"].append(_eu())
         if primeiro:
             est.update(pausados=[], limite_mb=None, inicio=time.time(), quem=quem)
         try:
@@ -188,7 +214,8 @@ def _vigia(quem):
             prox = next((d for d in DEGRAUS_MB if atual is None or d < atual), None)
             if prox is None:
                 continue
-            _limite(prox)
+            if not _limite(prox):
+                continue
             est["limite_mb"] = prox
             _gravar(est)
         log(f"{quem}: disco dos CTs ainda saturado (PSI full {psi:.0f}% por ~1 min) → cópias limitadas a {prox} MB/s")
@@ -203,7 +230,8 @@ def fim():
     _parar_vigia.set()
     with _travar():
         est = _ler()
-        est["donos"] = [p for p in est.get("donos", []) if p != os.getpid() and _vivo(p)]
+        eu = _eu()
+        est["donos"] = [p for p in est.get("donos", []) if p != eu and _vivo(p)]
         if est["donos"]:
             _gravar(est)
             return

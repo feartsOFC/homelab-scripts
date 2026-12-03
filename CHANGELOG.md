@@ -2,6 +2,33 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.2.0] — 02/12/2026
+
+### Novo
+- `homelab_comum.py`: `gravar_json()` (grava estado em `.tmp` e troca de uma vez) e `em_uso()` (lê o `quser` do
+  Windows em inglês ou português e diz se alguém está usando o PC).
+- `homelab-copia-windows.py`: o PC que o script ligou só é desligado no fim se ninguém começou a usar durante a cópia.
+
+### Mudou
+- `homelab-claude-diagnostico.py` (diagnóstico automático): sem `curl`, `python3 -c`, `sqlite3` e `awk`; comandos que
+  mudam estado dentro de `pct exec` (docker rm/stop/restart/compose, systemctl restart/stop, rm, curl, env) e a leitura
+  de arquivos de segredo (Read, cat, grep) negados. O texto do alerta vai entre `<alerta>…</alerta>`, cortado em 400
+  caracteres, como dado e não como instrução.
+- Estados dos avisos (rede-guarda, temperatura, containers, backup, yt-dlp, diagnóstico) gravados sem risco de ficar
+  truncado (disco cheio ou queda no meio faziam os avisos se repetirem).
+- `homelab_modo_copia.py`: o disco do limite de leitura pode vir de `HOMELAB_DISCO_COPIA`; se o disco não existir ou o
+  `systemctl set-property` falhar, avisa no log em vez de seguir achando que limitou.
+- `homelab-teste-restauracao.sh`: sem datas fixas — confere as cópias das 2 últimas madrugadas e registra na seção do
+  dia em que rodou (pode virar teste periódico).
+- `homelab-copia-windows.py`, `homelab-trava-discord.py` e `homelab_modo_copia.py` usam o `homelab_comum` (log,
+  webhook, Discord). O log do copia-windows passou de `[copia-windows]` para `copia-windows:`.
+- `homelab-copia-windows.py`: o pacote do host é montado numa pasta temporária própria, que some mesmo se a cópia falhar.
+
+### Corrigido
+- Modo cópia preso ligado depois de um reboot no meio de uma cópia: os donos eram guardados só pelo PID, que podia
+  ser reaproveitado por outro processo (a guarda da rede ficava desligada e os torrents pausados não voltavam).
+  Agora o dono é PID + hora em que o processo começou.
+
 ## [1.1.0] — 02/12/2026
 
 ### Novo

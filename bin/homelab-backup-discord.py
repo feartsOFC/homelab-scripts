@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 sys.path.append("/usr/local/bin")
-from homelab_comum import discord, log  # noqa: E402
+from homelab_comum import discord, gravar_json, log  # noqa: E402
 
 VAR = "DISCORD_PROXMOX_BACKUP"
 STATE = "/var/lib/homelab-avisos/backup.json"
@@ -90,9 +90,7 @@ def main():
         except Exception as e:
             log(f"ERRO ao enviar aviso de backup ({e}): " + texto.replace("\n", " | "))
             return
-    os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE, "w") as f:
-        json.dump({"problema": bool(problemas), "verificado": time.strftime("%F %T")}, f)
+    gravar_json(STATE, {"problema": bool(problemas), "verificado": time.strftime("%F %T")})
 
 
 if __name__ == "__main__":
