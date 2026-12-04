@@ -2,6 +2,20 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.4.0] — 04/12/2026
+
+### Novo
+- `homelab-testar` **V22**: procura traceback nos logs dos crons dos projetos que rodam dentro dos CTs (começa pelo
+  xeon-watch), contando só o que aconteceu depois da última mudança do código. Em 03/12 o resumo das 22h do
+  xeon-watch caiu com `ValueError` e nenhum teste viu, porque o V11 só lia os logs do host.
+- V14: o Mercado Livre não pode voltar (cron `mercadolivre-collect` ou buscas no `config.json` do xeon-watch).
+- 2 testes de unidade (31 no total): traceback no formato do log do xeon-watch e coletor removido fora do P09.
+
+### Mudou
+- P08 não olha mais o token nem o 403 do Mercado Livre, e o P09 ignora o coletor `collect_mercadolivre`. O ML saiu
+  da coleta em 04/12/2026, e o último job dele fica `failed` no banco para sempre.
+- A leitura de tracebacks aceita qualquer caminho de script (antes só `/usr/local/bin`).
+
 ## [1.3.0] — 02/12/2026
 
 ### Novo

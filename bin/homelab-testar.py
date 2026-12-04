@@ -709,7 +709,11 @@ def tracebacks_recentes(arq, horas=24):
     limite = (dt.datetime.now() - dt.timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
     with open(arq, encoding="utf-8", errors="replace") as f:
         f.seek(max(0, os.path.getsize(arq) - 400_000))
-        texto = f.read()
+        return tracebacks_no_texto(f.read(), limite)
+
+
+def tracebacks_no_texto(texto, limite):
+    """Núcleo de tracebacks_recentes(), para logs lidos de dentro dos CTs. `limite` = 'AAAA-MM-DD HH:MM:SS'."""
     achados, quando, atual = {}, "", None
     for l in texto.splitlines():
         if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", l):
@@ -717,14 +721,37 @@ def tracebacks_recentes(arq, horas=24):
         if l.startswith("Traceback (most recent call last)"):
             atual = {"script": "?"} if quando >= limite else None
         elif atual is not None:
-            m = re.match(r'\s+File "/usr/local/bin/([^"]+)"', l)
+            m = re.match(r'\s+File "([^"<]+)"', l)
             if m and atual["script"] == "?":
-                atual["script"] = m.group(1)
+                atual["script"] = os.path.basename(m.group(1))
             elif re.match(r"^[\w.]+(Error|Exception|Interrupt|Exit)\b", l):
                 n, _ = achados.get(atual["script"], (0, ""))
                 achados[atual["script"]] = (n + 1, l.strip())
                 atual = None
     return [(s, n, e) for s, (n, e) in achados.items()]
+
+
+# (CT, log do cron, código): traceback no log depois da última mudança do código = o cron está quebrando agora.
+# 03/12/2026 22h: o resumo do xeon-watch caiu com ValueError e ninguém viu até o usuário estranhar o Discord.
+LOGS_PROJETOS_CT = [(202, "/var/log/xeon-watch.log", "/opt/xeon-watch/watch.py")]
+
+
+@teste("V22", "vivo", "crons dos projetos nos CTs sem traceback desde a última versão")
+def v22():
+    linhas, ok = [], []
+    for c, log_, codigo in LOGS_PROJETOS_CT:
+        r = ct(c, f"stat -c %Y {codigo} && tail -c 400000 {log_}", timeout=30)
+        if r.returncode or not r.stdout:
+            linhas.append((AVISO, f"CT{c}: não li {log_} / {codigo}"))
+            continue
+        mtime, _, texto = r.stdout.partition("\n")
+        desde = max(dt.datetime.now() - dt.timedelta(hours=48), dt.datetime.fromtimestamp(int(mtime)))
+        achados = tracebacks_no_texto(texto, desde.strftime("%Y-%m-%d %H:%M:%S"))
+        for scr, n, erro in achados:
+            linhas.append((FALHA, f"CT{c} {os.path.basename(log_)}: {scr} caiu {n}× desde {desde:%d/%m %H:%M}; último: {erro[:140]}"))
+        if not achados:
+            ok.append(os.path.basename(log_))
+    return juntar(linhas, f"sem traceback em {', '.join(ok)}")
 
 
 @teste("V12", "vivo", "qBittorrent: só TCP (uTP derrubava a internet) e espaço livre")
@@ -801,6 +828,10 @@ def regressoes_conhecidas():
     # CT204 Wake: known_hosts com os PCs (StrictHostKeyChecking=yes)
     r = ct(204, "for ip in 192.168.1.20 192.168.1.23; do ssh-keygen -F $ip -f /opt/wake-center/ssh/known_hosts >/dev/null || echo $ip; done")
     x(not r.stdout.strip(), f"Wake: known_hosts sem {r.stdout.split()} (com StrictHostKeyChecking=yes o SSH recusa)")
+    # Mercado Livre removido em 04/12/2026 (API 403 ResourceDeprecated): não voltar por um .bak ou config antigo
+    r = ct(202, "crontab -l 2>/dev/null | grep -v '^#' | grep -c mercadolivre-collect; "
+                "grep -c '\"mercadolivre\"' /opt/xeon-watch/config.json")
+    x(r.stdout.split() == ["0", "0"], "Mercado Livre voltou (cron mercadolivre-collect no CT202 ou buscas no config do xeon-watch)", AVISO)
     # workers executáveis (o cp -p do repo já tirou o +x)
     for w in ("homelab-torrent-destino.py", "homelab-minerva-entrega.py"):
         x(os.access(f"{BIN}/{w}", os.X_OK), f"{w} sem permissão de execução (o cron falha)")
@@ -809,7 +840,7 @@ def regressoes_conhecidas():
 
 @teste("V14", "vivo", "correções já feitas continuam no lugar (regressões conhecidas)")
 def v14():
-    return juntar(regressoes_conhecidas(), "journald, crons, Caddy, Lavalink, afiliados, painel, Oracle, Wake e workers ok")
+    return juntar(regressoes_conhecidas(), "journald, crons, Caddy, Lavalink, afiliados, painel, Oracle, Wake, ML fora e workers ok")
 
 
 @teste("V15", "vivo", "backups do Proxmox com menos de 26 h")
@@ -1144,7 +1175,7 @@ def p07():
     return juntar(linhas, "logs com limite e imagens enxutas")
 
 
-@teste("P08", "previsao", "cotas e chaves que vencem (Cito, Mercado Livre, Oracle, ASF)")
+@teste("P08", "previsao", "cotas e chaves que vencem (Cito, Oracle, ASF)")
 def p08():
     linhas, resumo = [], []
     r = ct(207, "cat /opt/homepage/dados/cito.json 2>/dev/null").stdout
@@ -1160,15 +1191,6 @@ def p08():
                                      "vai parar perto do fim do mês (teto 470)"))
     except ValueError:
         resumo.append("Cito sem uso ainda")
-    r = ct(202, "stat -c %Y /opt/mercadolivre-auth/ml-token.json 2>/dev/null").stdout.strip()
-    if r.isdigit():
-        dias = (time.time() - int(r)) / 86400
-        if dias > 2:
-            linhas.append((AVISO, f"Mercado Livre: token sem renovar há {dias:.0f} dias (renova a cada uso; o refresh_token "
-                                  "vence em 6 meses sem uso → autorizar o app de novo)"))
-    ml = ct(202, "grep -h 'API recusou as ofertas' /var/log/xeon-watch.log 2>/dev/null | tail -1").stdout.strip()
-    if ml and ml[:10] >= (dt.date.today() - dt.timedelta(days=2)).isoformat():
-        linhas.append((AVISO, "Mercado Livre segue recusando as ofertas (403) — permissão do app no portal do ML"))
     try:
         o = json.loads(ct(209, "cat /root/oracle-arm-status.json").stdout)
         resumo.append(f"Oracle {o.get('estado')} ({o.get('tentativas')} tentativas)")
@@ -1187,6 +1209,9 @@ def p08():
     return juntar(linhas, "; ".join(resumo))
 
 
+COLETORES_REMOVIDOS = {"collect_mercadolivre"}   # 04/12/2026, ADR-031: o último job fica 'failed' para sempre no banco
+
+
 @teste("P09", "previsao", "coletas da plataforma de afiliados (último job de cada coletor)")
 def p09():
     sql = ("select distinct on (name) name || '|' || status || '|' || coalesce(error,'') || '|' || "
@@ -1198,6 +1223,8 @@ def p09():
     linhas, ok = [], []
     for l in r.stdout.splitlines():
         nome, status, erro, quando = (l.split("|") + ["", "", ""])[:4]
+        if nome in COLETORES_REMOVIDOS:
+            continue
         if status in ("failed", "partial"):
             linhas.append((AVISO, f"{nome}: {status} em {quando} — {erro[:120]}"))
         else:

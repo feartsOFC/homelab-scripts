@@ -295,5 +295,20 @@ class TestTestar(unittest.TestCase):
         self.assertEqual([(s, n) for s, n, _ in r], [("homelab-y.py", 1)])
 
 
+    def test_traceback_de_projeto_no_ct(self):
+        # formato real do /var/log/xeon-watch.log (CT202) em 03/12/2026 22h: o resumo caiu e ninguém viu
+        texto = ("2026-12-03 22:17:02 execução 53: 1079 brutos\nTraceback (most recent call last):\n"
+                 '  File "/opt/xeon-watch/watch.py", line 790, in <module>\n    sys.exit(coletar())\n'
+                 "ValueError: could not convert string to float: '5.6601 sem=mercadolivre'\n"
+                 "2026-12-04 11:05:20 execução 54\n")
+        r = self.t.tracebacks_no_texto(texto, "2026-12-03 00:00:00")
+        self.assertEqual([(s, n) for s, n, _ in r], [("watch.py", 1)])
+        self.assertIn("ValueError", r[0][2])
+        self.assertEqual(self.t.tracebacks_no_texto(texto, "2026-12-04 00:00:00"), [])  # antes da versão nova: não conta
+
+    def test_coletor_removido_fora_do_p09(self):
+        self.assertIn("collect_mercadolivre", self.t.COLETORES_REMOVIDOS)
+        self.assertTrue(any(t[0] == "V22" for t in self.t.TESTES))
+
 if __name__ == "__main__":
     unittest.main()
