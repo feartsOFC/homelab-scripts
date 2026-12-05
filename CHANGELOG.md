@@ -2,6 +2,18 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.0] — 05/12/2026
+
+### Novo
+- `homelab-claude-novidades.py` + `cron/homelab-novidades` (dia 1 de cada mês, 10:17): o Claude Code (headless)
+  procura o que saiu no mês e serve para o homelab: change log do Discord e libs dos bots (discord.js, discord.py,
+  Lavalink), versões novas do que já roda, CVEs do que está instalado e hardware da migração. Grava o relatório em
+  `/root/novidades/AAAA-MM.md` e até 3 rascunhos de mudança (`.diff`) que nunca são aplicados; o script mantém o
+  índice, uma seção no arquivo de ideias e manda o resumo e as ideias num canal próprio do Discord (`DISCORD_NOVIDADES`). Pula se o mês já tem relatório (`--forcar`).
+- Permissões fechadas: escrita só em `/root/novidades/`, shell só `pct exec <CT> -- ls|cat|head`, segredos negados,
+  texto da web tratado como dado.
+- 6 testes de unidade (37 no total) para essas regras e para a seção de ideias sem duplicar.
+
 ## [1.4.0] — 04/12/2026
 
 ### Novo

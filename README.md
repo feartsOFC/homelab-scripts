@@ -45,6 +45,7 @@ chama e como testar (`--teste`).
 | `homelab-rede-guarda.py` | cron 5 min (fora do minuto :00, hora do speedtest): ping alto em 2 medições seguidas ou speedtest baixo por causa do torrent → pausa o qBittorrent sozinho e avisa; se não for o torrent, chama o diagnóstico |
 | `homelab-kuma-gatilho.py` | cron 5 min: monitor do Uptime Kuma com 3 batidas DOWN seguidas → chama o diagnóstico (vários caindo juntos viram um só) |
 | `homelab-claude-diagnostico.py` | roda o **Claude Code em modo headless e só leitura** (`claude -p` com lista de ferramentas permitidas e proibidas), manda o relatório (o que aconteceu, evidências, causa provável, correção proposta) no Discord; no máximo 1× a cada 6 h por alerta e 4 por dia |
+| `homelab-claude-novidades.py` | **varredura mensal de novidades** pelo Claude Code headless: change log do Discord e das libs dos bots, versões novas do que já roda, CVEs do que está instalado e hardware da próxima máquina. Lê a web e o homelab (no máximo `ls`/`cat`/`head` dentro dos CTs), só escreve em `/root/novidades/` (relatório do mês + rascunhos `.diff` que **nunca** são aplicados), atualiza uma seção do arquivo de ideias e manda o resumo no Discord |
 | `homelab-energia.py` | potência real do iMac pelo sensor SMC da Apple e custo na Tarifa Branca (tarifas da ANEEL, com tributos); imprime JSON para o painel |
 
 ### Testes antes e depois de mudar algo
@@ -58,7 +59,7 @@ chama e como testar (`--teste`).
 
 | Arquivo | O que faz |
 |---|---|
-| `cron/homelab-avisos`, `cron/homelab-autonomo`, `cron/homelab-fstrim` | os agendamentos (`/etc/cron.d/`); o fstrim devolve ao disco o espaço apagado dentro de todos os CTs, todo domingo |
+| `cron/homelab-avisos`, `cron/homelab-autonomo`, `cron/homelab-fstrim`, `cron/homelab-novidades` | os agendamentos (`/etc/cron.d/`); o fstrim devolve ao disco o espaço apagado dentro de todos os CTs, todo domingo; as novidades rodam no dia 1 de cada mês |
 | `systemd/tela-off.service` | apaga a tela do iMac no fim do boot (servidor sem monitor) |
 | `systemd/homelab-tailscale-gro.service` | liga o UDP GRO forwarding na placa de rede, recomendado para exit node/subnet router do Tailscale |
 | `ferramentas/checar-segredos.sh` | procura webhooks, tokens, chaves e (com `--publico`) dados pessoais antes de um commit; é o que este repositório usa |

@@ -1,0 +1,5 @@
+# Varredura mensal de novidades pelo Claude (05/12/2026): Discord, software instalado, CVEs, hardware do Xeon.
+# Só escreve em /root/novidades/ (relatório + rascunhos .diff nunca aplicados); resumo no Discord. Log: /var/log/homelab-avisos.log
+# Dia 1, 10:17 (fora do :00 do Speedtest do CT208). Para desligar: apagar este arquivo.
+PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 10 1 * * root /usr/local/bin/homelab-claude-novidades.py 2>>/var/log/homelab-avisos.log
