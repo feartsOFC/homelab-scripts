@@ -7,7 +7,7 @@
 - cts_rodando()/ct_rodando(): CTs ligados, sem passar pelo `pct list`/`pct status` (mesmo motivo).
 - em_paralelo(): roda uma função para cada item ao mesmo tempo (threads) e devolve na mesma ordem.
 - em_uso(): lê a saída do `quser` do Windows e diz se alguém está usando o PC (antes de desligar um PC
-  que um worker ligou).
+  que um worker ligou); com `sessao_auto_desde`, ignora o login automático que o Windows faz ao acordar.
 - gravar_json(): grava um estado em .tmp e troca de uma vez (disco cheio ou queda no meio não deixa o arquivo
   truncado, que seria lido como vazio e repetiria avisos).
 
@@ -132,14 +132,33 @@ def ocioso_min(t):
     return d * 1440 + h * 60 + mi
 
 
-def em_uso(saida_quser, limite_min=OCIOSO_EM_USO_MIN):
+def logon_quser(cols, ingles):
+    """Hora de logon das últimas colunas do quser: "06/12/2026 03:34" (pt-BR, dia/mês) ou "12/6/2026 3:34 AM"
+    (inglês, mês/dia). Devolve um time.struct_time ou None se não entender."""
+    ampm = cols[-1].upper() if cols and cols[-1].upper() in ("AM", "PM") else ""
+    data, hora = (cols[-3], cols[-2]) if ampm else (cols[-2], cols[-1]) if len(cols) >= 2 else ("", "")
+    fmt = ("%m/%d/%Y %I:%M %p" if ampm else "%m/%d/%Y %H:%M") if ingles else "%d/%m/%Y %H:%M"
+    try:
+        return time.strptime(f"{data} {hora} {ampm}".strip(), fmt)
+    except ValueError:
+        return None
+
+
+def em_uso(saida_quser, limite_min=OCIOSO_EM_USO_MIN, sessao_auto_desde=None):
     """True se há sessão ativa no Windows com uso (teclado/mouse) nos últimos `limite_min` minutos.
-    Entende o quser em inglês (Active) e em português (Ativo)."""
+    Entende o quser em inglês (Active) e em português (Ativo).
+    `sessao_auto_desde` (epoch do Wake-on-LAN): sessão de console aberta depois dele com ocioso "nenhum" é o login
+    automático do Windows ao acordar, não uma pessoa — no console o Windows não conta o ocioso e mostra "nenhum"
+    para sempre (06/12/2026: PC Bruno ficou 17 h ligado depois da cópia do backup). Margem de 2 min no relógio."""
     for linha in saida_quser.splitlines()[1:]:
         cols = linha.lstrip(">").split()
         for i, c in enumerate(cols[:-1]):
             if c.lower() in ("active", "ativo", "ativa"):
                 o = ocioso_min(cols[i + 1])
+                if sessao_auto_desde is not None and o == 0 and cols[i + 1].lower() != ".":
+                    logon = logon_quser(cols[i + 2:], c.lower() == "active")
+                    if logon is not None and time.mktime(logon) >= sessao_auto_desde - 120:
+                        continue
                 if o is None or o < limite_min:
                     return True
     return False

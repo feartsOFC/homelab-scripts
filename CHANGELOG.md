@@ -2,6 +2,18 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.1] — 06/12/2026
+
+### Corrigido
+- `homelab-copia-windows.py`: o PC acordado pelo Wake-on-LAN para a cópia do backup voltou a ser desligado no fim.
+  O Windows faz login sozinho ao acordar, e na sessão do console o `quser` mostra o ocioso como `nenhum` o tempo
+  todo. O script entendia isso como "tem alguém usando" e deixava o PC ligado (05 e 06/12/2026, 17 h ligado).
+  Agora, uma sessão aberta depois do WoL com ocioso `nenhum` não conta como uso. Continua contando como uso:
+  sessão de antes do WoL, alguém que mexeu nos últimos 15 min ou hora de logon que não dá para ler.
+- `homelab_comum.em_uso()` ganhou o parâmetro opcional `sessao_auto_desde` (hora do WoL) e `logon_quser()` (lê a
+  hora de logon do `quser` em português e em inglês). Quem não passa o parâmetro continua com o comportamento de antes.
+- 1 teste de unidade novo (38 no total), com a saída real do `quser` daquela noite.
+
 ## [1.5.0] — 05/12/2026
 
 ### Novo

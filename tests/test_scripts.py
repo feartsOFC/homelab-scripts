@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -108,6 +109,27 @@ class TestComum(unittest.TestCase):
         parado = " NOME SESSAO ID ESTADO OCIOSO LOGON\n>bruno console 1 Ativo 1:05 02/12/2026 08:00"
         self.assertTrue(hc.em_uso(ativo))
         self.assertFalse(hc.em_uso(parado))
+
+    def test_login_automatico_depois_do_wol_nao_e_uso(self):
+        # 06/12/2026: o PC acordou pelo WoL às 03:33:46, o Windows logou sozinho às 03:34 e o ocioso do console ficou
+        # "nenhum" o dia todo — a cópia do backup achou que tinha gente usando e o PC ficou 17 h ligado.
+        wol = time.mktime(time.strptime("06/12/2026 03:33:46", "%d/%m/%Y %H:%M:%S"))
+        real = (" USERNAME              SESSIONNAME        ID  STATE   IDLE TIME  LOGON TIME\n"
+                " bruno                 console             1  Ativo       nenhum   06/12/2026 03:34")
+        self.assertFalse(hc.em_uso(real, sessao_auto_desde=wol))
+        self.assertTrue(hc.em_uso(real))  # sem a hora do WoL (torrent-destino): continua conservador
+        ingles = (" USERNAME SESSIONNAME ID STATE IDLE TIME LOGON TIME\n"
+                  ">bruno console 1 Active none 12/6/2026 3:34 AM")
+        self.assertFalse(hc.em_uso(ingles, sessao_auto_desde=wol))
+        # sessão de antes do WoL (PC estava em suspensão com alguém logado): conta como uso
+        antiga = real.replace("06/12/2026 03:34", "05/12/2026 22:10")
+        self.assertTrue(hc.em_uso(antiga, sessao_auto_desde=wol))
+        # alguém mexeu de verdade há 3 min: conta como uso, mesmo com logon depois do WoL
+        mexeu = real.replace("nenhum", "3")
+        self.assertTrue(hc.em_uso(mexeu, sessao_auto_desde=wol))
+        # hora de logon que não dá para ler: na dúvida, não desliga
+        estranha = real.replace("06/12/2026 03:34", "??")
+        self.assertTrue(hc.em_uso(estranha, sessao_auto_desde=wol))
 
     def test_webhook_le_sem_aspas(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as f:

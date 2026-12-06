@@ -40,7 +40,7 @@ KEEP_DAILY, KEEP_WEEKLY, KEEP_HOST_DIAS = 7, 4, 30
 MIN_LIVRE_GB = 50
 ESPERA_GRAVAR_S = 600       # quanto tempo insistir no teste de gravação depois de montar
 TENTATIVAS_ARQUIVO = 3      # tentativas por arquivo (com remontagem entre elas)
-ESTADO = {"acordou": False}
+ESTADO = {"acordou": False, "wol": None}  # wol: hora (epoch) do Wake-on-LAN
 ROTEIRO = "/root/roteiro-restauracao.md"
 HOST_ITENS = ["/etc/pve", "/etc/network/interfaces", "/etc/hosts", "/etc/cron.d", "/etc/vzdump.conf",
               "/etc/apt/sources.list.d", "/usr/local/bin", "/etc/systemd/system", "/root/.win-backup.cred"]
@@ -70,7 +70,8 @@ def desligar_pc():
     com teclado/mouse nos últimos 15 min). Devolve o texto para o aviso."""
     try:
         q = subprocess.run(SSH + ["quser"], capture_output=True, text=True, errors="replace", timeout=60)
-        if em_uso(q.stdout):
+        # o login automático depois do WoL não conta como alguém usando (06/12/2026: PC ficou 17 h ligado)
+        if em_uso(q.stdout, sessao_auto_desde=ESTADO["wol"]):
             log("PC Bruno ficou ligado: tem alguém usando")
             return " PC ficou ligado (tem alguém usando)."
         r = subprocess.run(SSH + ["shutdown.exe /s /t 60"], capture_output=True, timeout=60)
@@ -257,6 +258,7 @@ def main():
     desligar_no_fim = False
     if not porta_aberta():
         log("PC Bruno fora do ar, mandando Wake-on-LAN")
+        ESTADO["wol"] = time.time()
         if not acordar():
             raise RuntimeError("PC Bruno não acordou (Wake-on-LAN sem resposta em 3 min)")
         desligar_no_fim = "--sem-desligar" not in sys.argv
