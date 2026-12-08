@@ -2,6 +2,27 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.6.0] — 08/12/2026
+
+### Novo
+- `homelab-testar`: **E11** valida o `prometheus.yml` com `promtool check config` antes de um reload quebrar as
+  métricas; **V24** confere se a lista de bloqueio do Pi-hole (gravity) foi atualizada (aviso > 8 dias, falha
+  > 15 dias ou arquivo vazio).
+- Testes: 193 → 260. `test_testar_mundo.py` roda **cada uma das 45 checagens** contra quatro "mundos" falsos
+  (comando falhando, saída vazia, saída sem sentido, tempo esgotado) e cobre o executor, a comparação
+  antes/depois, os avisos só do que é novo e a linha de comando; `test_modo_copia.py` (pausa/retomada no qBit,
+  várias cópias ao mesmo tempo, dono morto, limite de leitura em degraus, vigia da pressão de disco);
+  `test_claude_autonomo.py` (diagnóstico e novidades: trava, cooldown, limite por dia, ferramentas proibidas,
+  tempo esgotado) e o hook do vzdump. Cobertura do `homelab-testar.py` 26% → 81%, modo cópia 32% → 95%.
+
+### Corrigido
+- `homelab-testar`: 10 checagens quebravam com "o teste quebrou: …" em vez de dizer o problema. Agora:
+  qBittorrent ou painel fora do ar (V12, V13) dizem quem não respondeu; `pvesh` falhando (V15) vira mensagem
+  clara; `tailscale`/`sensors` respondendo texto em vez de JSON (V18, P03, P06) não quebram; saída inesperada
+  de `stat`/`df`/`md5sum` (V20, V22, V23, E08) é ignorada com aviso.
+- O container dos testes de unidade nos CTs roda sem log do Docker (o P07 acusava "log sem max-size" enquanto
+  ele existia).
+
 ## [1.5.5] — 08/12/2026
 
 ### Mudou

@@ -104,6 +104,14 @@ def get(url, timeout=10, json_=True, cab=None):
     return json.loads(dados) if json_ else dados
 
 
+def json_de(texto, padrao=None):
+    """JSON de uma saída de comando; texto vazio ou que não é JSON (ex.: "tailscale: not running") → padrao."""
+    try:
+        return json.loads(texto or "")
+    except ValueError:
+        return {} if padrao is None else padrao
+
+
 def curl_codigo(host, caminho="/", timeout=10):
     r = sh(["curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", str(timeout),
             "--resolve", f"{host}:443:{CADDY}", f"https://{host}{caminho}"], timeout=timeout + 5)
@@ -379,7 +387,7 @@ def unidade_em_ct(ctid, projeto, imagem, timeout=900):
         subprocess.run(["lxc-attach", "-n", str(ctid), "--clear-env", "--", "tar", "-C", pasta, "-xf", "-"],
                        stdin=tar.stdout, capture_output=True, timeout=120)
         tar.wait()
-        return ct(ctid, ["docker", "run", "--rm", "--network", "none", "-v", f"{pasta}:/src", "-w", "/src",
+        return ct(ctid, ["docker", "run", "--rm", "--network", "none", "--log-driver", "none", "-v", f"{pasta}:/src", "-w", "/src",
                          "--entrypoint", "python", imagem, "-m", "unittest", "discover", "-s", "tests", "-t", "."],
                   timeout=timeout)
     finally:
@@ -394,6 +402,18 @@ def e10():
         return resultado(OK, f"{len(sites_home(ler_caddyfile()))} sites .home, configuração válida")
     erro = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l.lower()][-1:] or [(r.stderr or r.stdout).strip()[-200:]]
     return resultado(FALHA, "caddy validate: " + erro[0][:250])
+
+
+@teste("E11", "estatico", "prometheus.yml válido (promtool, antes de um reload quebrar as métricas do Grafana)")
+def e11():
+    r = ct(202, ["docker", "exec", "affiliate_prometheus", "promtool", "check", "config",
+                 "/etc/prometheus/prometheus.yml"], timeout=60)
+    saida = (r.stdout + r.stderr).strip()
+    if r.returncode == 0 and "SUCCESS" in saida:
+        return resultado(OK, "configuração válida")
+    if "No such container" in saida or "is not running" in saida:
+        return resultado(AVISO, "container affiliate_prometheus fora do ar (não deu para validar)")
+    return resultado(FALHA, "promtool: " + (saida.splitlines() or ["sem saída"])[-1][:250])
 
 
 @teste("E07", "estatico", "testes de unidade de todos os projetos")
@@ -444,6 +464,8 @@ def deriva_por_sincronizar(projeto):
         r = sh(["git", "clone", "-q", "--no-hardlinks", repo, dst], timeout=120)
         if r.returncode:
             return [(FALHA, f"{projeto}: git clone falhou: {r.stderr.strip()[-150:]}")]
+        if not os.path.isdir(dst):
+            return [(FALHA, f"{projeto}: git clone não criou {dst}")]
         for extra in (".nomes-locais",):
             if os.path.exists(f"{repo}/{extra}"):
                 shutil.copy2(f"{repo}/{extra}", f"{dst}/{extra}")
@@ -463,7 +485,7 @@ def deriva_por_sincronizar(projeto):
 
 def deriva_minerva():
     r1 = ct(210, "cd /opt/minerva-seerr && find app tests worker -name '*.py' -type f | LC_ALL=C sort | xargs md5sum")
-    prod = dict(l.split()[::-1] for l in r1.stdout.splitlines() if l.strip())
+    prod = dict(l.split()[::-1] for l in r1.stdout.splitlines() if len(l.split()) == 2)
     repo = {}
     base = f"{PROJETOS}/minerva-seerr"
     for pasta in ("app", "tests", "worker"):
@@ -832,6 +854,9 @@ def v22():
             linhas.append((AVISO, f"CT{c}: não li {log_}" + (f" / {codigo}" if codigo else "")))
             continue
         partes = r.stdout.split("\n", 2 if codigo else 1)
+        if not all(x.strip().isdigit() for x in partes[:2 if codigo else 1]) or len(partes) < (3 if codigo else 2):
+            linhas.append((AVISO, f"CT{c}: saída inesperada ao ler {log_}"))
+            continue
         log_mtime = int(partes[0])
         texto = partes[-1]
         idade_h = (time.time() - log_mtime) / 3600
@@ -873,18 +898,53 @@ def avaliar_dumps(lista, agora):
 @teste("V23", "vivo", "dump do banco de afiliados recente e com tamanho normal")
 def v23():
     r = ct(202, f"stat -c '%Y %s' $(ls -1t {DUMP_AFILIADOS}/*.dump 2>/dev/null | head -3) 2>/dev/null", timeout=30)
-    lista = [tuple(map(int, l.split())) for l in r.stdout.splitlines() if l.strip()]
+    lista = [tuple(map(int, l.split())) for l in r.stdout.splitlines() if re.fullmatch(r"\d+ \d+", l.strip())]
     probs = avaliar_dumps(lista, time.time())
     return juntar(probs, f"último dump há {(time.time() - lista[0][0]) / 3600:.1f} h, {lista[0][1] / 1e6:.0f} MB" if lista else "")
+
+
+GRAVITY = "/opt/infrastructure/pihole/etc-pihole/gravity.db"
+
+
+def avaliar_gravity(mtime, tamanho, agora):
+    """Lista de bloqueio do Pi-hole (gravity.db): atualizada toda semana pelo próprio Pi-hole. Regras puras (testadas)."""
+    if mtime is None:
+        return [(FALHA, "gravity.db não encontrado em " + GRAVITY)]
+    linhas = []
+    dias = (agora - mtime) / 86400
+    if dias > 15:
+        linhas.append((FALHA, f"lista de bloqueio sem atualizar há {dias:.0f} dias (o Pi-hole atualiza toda semana)"))
+    elif dias > 8:
+        linhas.append((AVISO, f"lista de bloqueio sem atualizar há {dias:.0f} dias"))
+    if tamanho < 1_000_000:
+        linhas.append((FALHA, f"gravity.db com {tamanho} bytes (listas vazias: nada é bloqueado)"))
+    return linhas
+
+
+@teste("V24", "vivo", "Pi-hole: lista de bloqueio (gravity) atualizada")
+def v24():
+    r = ct(203, f"stat -c '%Y %s' {GRAVITY} 2>/dev/null", timeout=30)
+    try:
+        mtime, tam = map(int, r.stdout.split())
+    except ValueError:
+        mtime, tam = None, 0
+    probs = avaliar_gravity(mtime, tam, time.time())
+    return juntar(probs, f"atualizada há {(time.time() - mtime) / 86400:.1f} dias, {tam / 1e6:.0f} MB" if mtime else "")
 
 
 @teste("V12", "vivo", "qBittorrent: só TCP (uTP derrubava a internet) e espaço livre")
 def v12():
     linhas = []
-    p = get(f"{QBIT}/app/preferences", cab={"Referer": "http://192.168.1.36:8080"})
+    try:
+        p = get(f"{QBIT}/app/preferences", cab={"Referer": "http://192.168.1.36:8080"})
+    except (OSError, ValueError) as e:  # URLError e timeout são OSError; JSON inválido é ValueError
+        return resultado(FALHA, f"qBittorrent (CT206) não respondeu: {type(e).__name__}: {str(e)[:120]}")
     if p.get("bittorrent_protocol") != 1:
         linhas.append((FALHA, f"bittorrent_protocol={p.get('bittorrent_protocol')} (1 = só TCP; uTP derrubou a internet em 25/11)"))
-    livre = get(f"{QBIT}/sync/maindata", cab={"Referer": "http://192.168.1.36:8080"}).get("server_state", {}).get("free_space_on_disk")
+    try:
+        livre = get(f"{QBIT}/sync/maindata", cab={"Referer": "http://192.168.1.36:8080"}).get("server_state", {}).get("free_space_on_disk")
+    except (OSError, ValueError, AttributeError):
+        livre = None
     if isinstance(livre, (int, float)):
         gb = livre / 1e9
         if gb < 20:
@@ -894,7 +954,12 @@ def v12():
 
 @teste("V13", "vivo", "painel com todos os quadros")
 def v13():
-    d = get("http://192.168.1.38/api/tudo", timeout=20)
+    try:
+        d = get("http://192.168.1.38/api/tudo", timeout=20)
+    except (OSError, ValueError) as e:
+        return resultado(FALHA, f"painel (CT207) não respondeu em /api/tudo: {type(e).__name__}: {str(e)[:120]}")
+    if not isinstance(d, dict):
+        return resultado(FALHA, "painel devolveu /api/tudo em formato inesperado")
     linhas = []
     for k in ("host", "rede", "sp", "furia", "asf", "oracle", "speedtest", "energia", "grupos", "logs"):
         if d.get(k) in (None, [], {}):
@@ -973,7 +1038,10 @@ def v15():
     spec = importlib.util.spec_from_file_location("bk_teste", f"{BIN}/homelab-backup-discord.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    probs = m.verificar()
+    try:
+        probs = m.verificar()
+    except (subprocess.CalledProcessError, OSError, ValueError, KeyError) as e:
+        return resultado(FALHA, f"não consegui ler os backups pelo pvesh ({type(e).__name__}) — o pve-cluster está no ar?")
     return resultado(FALHA, f"{len(probs)} problema(s)", probs) if probs else resultado(OK, "todos os guests do job em dia")
 
 
@@ -1004,7 +1072,7 @@ def v17():
 
 @teste("V18", "vivo", "Tailscale conectado")
 def v18():
-    d = json.loads(sh(["tailscale", "status", "--json"]).stdout or "{}")
+    d = json_de(sh(["tailscale", "status", "--json"]).stdout)
     if d.get("BackendState") != "Running":
         return resultado(FALHA, f"estado {d.get('BackendState')}")
     return resultado(OK, f"{len(d.get('Peer', {}))} aparelhos na rede")
@@ -1064,7 +1132,7 @@ def v20():
             linhas.append((FALHA if v >= 92 else AVISO, f"{k} {v:.0f}% cheio"))
     for l in sh(["df", "-Pi", "/"]).stdout.splitlines()[1:]:
         c = l.split()
-        if c[4].rstrip("%").isdigit() and int(c[4].rstrip("%")) > 80:
+        if len(c) >= 5 and c[4].rstrip("%").isdigit() and int(c[4].rstrip("%")) > 80:
             linhas.append((AVISO, f"inodes de / {c[4]}"))
     for c in cts_rodando():
         r = ct(c, "df -P / | tail -1").stdout.split()
@@ -1207,7 +1275,7 @@ def p03():
         if dias < 90:
             linhas.append((AVISO, f"raiz do Caddy (caddy-root.crt, instalada no iPhone/PCs) vence em {dias} dias: "
                                   "o Caddy cria outra e todos os aparelhos vão precisar confiar de novo"))
-    ts = json.loads(sh(["tailscale", "status", "--json"]).stdout or "{}").get("Self", {})
+    ts = json_de(sh(["tailscale", "status", "--json"]).stdout).get("Self") or {}
     exp = ts.get("KeyExpiry")
     if exp:
         dias = (dt.datetime.fromisoformat(exp.replace("Z", "+00:00")) - dt.datetime.now(dt.timezone.utc)).days
@@ -1264,7 +1332,7 @@ def p05():
 
 @teste("P06", "previsao", "temperatura do host")
 def p06():
-    d = json.loads(sh(["sensors", "-j"]).stdout or "{}")
+    d = json_de(sh(["sensors", "-j"]).stdout)
     temps = [v for chip in d.values() if isinstance(chip, dict) for s in chip.values() if isinstance(s, dict)
              for k, v in s.items() if k.endswith("_input") and "temp" in k and isinstance(v, (int, float))]
     if not temps:
