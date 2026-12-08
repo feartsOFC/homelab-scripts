@@ -1,0 +1,6 @@
+# Teste mensal de restauração (desde 08/12/2026): restaura o backup mais recente de um CT a partir da cópia no PC
+# Bruno como CT temporário 299 (sem rede, sem onboot), confere que sobe, apaga só o 299 e avisa no Discord (canal de
+# backup). Um CT por mês (tabela ROTACAO no script); dia 15 às 14h, longe do backup das 02:30 e da cópia para o PC.
+# Saída em /root/teste-restauracao-ct<CT>.txt e registro em /root/mudancas-homelab.md.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 14 15 * * root /usr/local/bin/homelab-teste-restauracao.sh >/dev/null 2>&1

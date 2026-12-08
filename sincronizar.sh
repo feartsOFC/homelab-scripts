@@ -12,7 +12,7 @@ for f in homelab-backup-discord.py homelab-boot-discord.py homelab-claude-diagno
          homelab-ytdlp-discord.py homelab-testar.py; do
   cp -p "/usr/local/bin/$f" bin/
 done
-for c in homelab-avisos homelab-autonomo homelab-fstrim homelab-novidades; do cp -p "/etc/cron.d/$c" "cron/$c"; done
+for c in homelab-avisos homelab-autonomo homelab-fstrim homelab-novidades homelab-teste-restauracao; do cp -p "/etc/cron.d/$c" "cron/$c"; done
 for s in homelab-boot-discord.service homelab-trava-discord.service homelab-tailscale-gro.service tela-off.service; do
   cp -p "/etc/systemd/system/$s" systemd/
 done
@@ -29,6 +29,9 @@ open(p, "w").write(s)
 PY
 # exemplos no lugar do que é desta casa: rede → 192.168.1.x; nomes das pessoas e usuários do Windows pelo
 # arquivo .nomes-locais (fora do git, 600), uma troca por linha: Real=Exemplo
+# 08/12/2026: os testes criam bin/__pycache__ (ignorado pelo git); com ele o "sed bin/*" parava no meio e deixava os
+# nomes reais nos arquivos copiados. Tem que sair antes das trocas.
+rm -rf bin/__pycache__
 sed -i -E 's/10\.0\.77\./192.168.1./g' bin/* cron/* systemd/*
 # MAC com ou sem separador (o WoL usa sem) → exemplo, só nas linhas que falam de MAC
 sed -i -E '/MAC/I s/\b([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}\b/001122334455/g' bin/* cron/* systemd/*

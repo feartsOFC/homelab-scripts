@@ -387,5 +387,148 @@ class TestTestar(unittest.TestCase):
         self.assertIn("collect_mercadolivre", self.t.COLETORES_REMOVIDOS)
         self.assertTrue(any(t[0] == "V22" for t in self.t.TESTES))
 
+
+class TestTestarNovos(unittest.TestCase):
+    """v1.5.3 (08/12/2026): Kuma com todos os monitores (V04), crons do CT202/CT209 (V22), dump dos afiliados (V23),
+    testes JS (E07) e caddy validate (E10)."""
+
+    @classmethod
+    def setUpClass(cls):
+        arq = os.path.join(BIN, "homelab-testar.py")
+        if not os.path.exists(arq):
+            raise unittest.SkipTest("homelab-testar.py não está neste bin/")
+        cls.t = carregar("homelab-testar.py", arq)
+
+    def mon(self, nome, status=1, ativo=1, tipo="http", idade=30):
+        return {"nome": nome, "status": status, "ativo": ativo, "tipo": tipo, "idade": idade}
+
+    def test_kuma_tudo_ok(self):
+        self.assertEqual(self.t.kuma_avaliar([self.mon("A"), self.mon("B")]), [])
+
+    def test_kuma_fora_pendente_pausado(self):
+        t = self.t
+        r = dict((st, txt) for st, txt in t.kuma_avaliar([
+            self.mon("Jellyfin", status=0), self.mon("Radarr", status=2), self.mon("Velho", ativo=0, status=0),
+            self.mon("Ok")]))
+        self.assertIn("Jellyfin", r[t.FALHA])
+        self.assertIn("Radarr", r[t.AVISO])
+        self.assertIn("Velho", r[t.INFO])
+        self.assertNotIn("Velho", r[t.FALHA])       # pausado e "fora" não é falha
+
+    def test_kuma_parado(self):
+        t = self.t
+        r = t.kuma_avaliar([self.mon("A", idade=900), self.mon("B", idade=1200)])
+        self.assertEqual(r[0][0], t.FALHA)
+        self.assertIn("parou de checar", r[0][1])
+        self.assertIn("15 min", r[0][1])           # a batida mais nova (900 s)
+
+    def test_kuma_push_antigo_nao_e_parado(self):
+        # monitores "push" (coletas) só batem quando o cron roda: horas sem batida é normal
+        r = self.t.kuma_avaliar([self.mon("Coleta", tipo="push", idade=8 * 3600), self.mon("Web", idade=20)])
+        self.assertEqual(r, [])
+
+    def test_dumps(self):
+        t, agora, mb = self.t, 1_000_000_000, 1_000_000
+        self.assertEqual(t.avaliar_dumps([(agora - 3600, 72 * mb), (agora - 13 * 3600, 71 * mb)], agora), [])
+        self.assertEqual(t.avaliar_dumps([], agora)[0][0], t.FALHA)
+        velho = t.avaliar_dumps([(agora - 15 * 3600, 72 * mb)], agora)
+        self.assertEqual(velho[0][0], t.FALHA)
+        self.assertIn("15 h", velho[0][1])
+        self.assertEqual(t.avaliar_dumps([(agora, 500)], agora)[0][0], t.FALHA)            # vazio/cortado
+        encolheu = t.avaliar_dumps([(agora, 30 * mb), (agora - 12 * 3600, 72 * mb)], agora)
+        self.assertEqual(encolheu[0][0], t.AVISO)
+
+    def test_traceback_com_data_entre_colchetes(self):
+        # log da Oracle (CT209): "[2026-12-08 14:33:57] ..."
+        texto = ("[2026-12-07 10:00:00] velho\nTraceback (most recent call last):\n  File \"/x/a.py\", line 1\n"
+                 "ValueError: antigo\n[2026-12-08 14:00:00] novo\nTraceback (most recent call last):\n"
+                 "  File \"/x/b.py\", line 2\nKeyError: 'x'\n")
+        self.assertEqual(self.t.tracebacks_no_texto(texto, "2026-12-08 00:00:00"), [("b.py", 1, "KeyError: 'x'")])
+
+    def test_traceback_em_log_sem_data_conta_tudo(self):
+        # logs da plataforma de afiliados não têm data: o V22 lê só o fim (a última execução) com limite ""
+        texto = "coletando\nTraceback (most recent call last):\n  File \"/app/collector.py\", line 9\nRuntimeError: api\n"
+        self.assertEqual(self.t.tracebacks_no_texto(texto, ""), [("collector.py", 1, "RuntimeError: api")])
+
+    def test_logs_dos_crons_cobertos(self):
+        logs = {(c, os.path.basename(l)) for c, l, _, _ in self.t.LOGS_PROJETOS_CT}
+        for esperado in [(202, "xeon-watch.log"), (202, "affiliate-shopee-collect.log"), (202, "affiliate-backup.log"),
+                         (202, "affiliate-pipeline.log"), (209, "oracle-arm-retry.log")]:
+            self.assertIn(esperado, logs)
+        for _, _, _, max_h in self.t.LOGS_PROJETOS_CT:
+            self.assertGreater(max_h, 0)
+
+    def test_unidade_node_resumo(self):
+        t = self.t
+        saida_ok = "TAP version 13\nok 1 - a\n# tests 44\n# pass 43\n# todo 1\n# fail 0\n"
+        saida_falha = "not ok 3 - barra arredonda\n# tests 44\n# fail 1\n"
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "tests"))
+            open(os.path.join(d, "tests", "x.test.mjs"), "w").close()
+            for saida, rc, st in ((saida_ok, 0, t.OK), (saida_falha, 1, t.FALHA)):
+                with mock.patch.object(t, "sh", lambda *a, **k: subprocess.CompletedProcess([], rc, saida, "")):
+                    r = t.unidade_node(d)
+                st2, txt = t.resumo_unittest(r)
+                self.assertEqual(st2, st)
+                self.assertIn("44", txt)
+                if rc:
+                    self.assertIn("barra arredonda", txt)
+            self.assertIsNone(t.unidade_node(os.path.join(d, "nada")))
+
+    def test_caddy_validate(self):
+        t = self.t
+        ok = subprocess.CompletedProcess([], 0, "", '{"level":"info"}\nValid configuration\n')
+        ruim = subprocess.CompletedProcess([], 1, "", 'Error: adapting config using caddyfile: unrecognized directive: revers_proxy\n')
+        with mock.patch.object(t, "ler_caddyfile", lambda: "a.home {\n}\nb.home, c.home {\n}\n"):
+            with mock.patch.object(t, "ct", lambda *a, **k: ok):
+                self.assertEqual(t.e10()["status"], t.OK)
+            with mock.patch.object(t, "ct", lambda *a, **k: ruim):
+                r = t.e10()
+        self.assertEqual(r["status"], t.FALHA)
+        self.assertIn("revers_proxy", r["detalhe"])
+
+
+class TestRestauracaoMensal(unittest.TestCase):
+    """v1.5.3: teste de restauração mensal com rodízio de CTs."""
+
+    def setUp(self):
+        self.s = ler(os.path.join(BIN, "homelab-teste-restauracao.sh"))
+
+    def test_rotacao_tem_12_meses_e_so_cts_validos(self):
+        linha = next(l for l in self.s.splitlines() if l.startswith("ROTACAO=("))
+        cts = linha.split("(", 1)[1].rstrip(")").split()
+        self.assertEqual(cts[0], "-")                  # índice 0 vazio: o mês vai de 1 a 12
+        self.assertEqual(len(cts), 13)
+        for c in cts[1:]:
+            self.assertRegex(c, r"^2\d\d$")
+            self.assertNotIn(c, ("206", "299"))        # 206: mídia fora do backup; 299: o próprio CT de teste
+        self.assertIn("203", cts[1:])                  # o Pi-hole tem que entrar
+
+    def test_rotacao_escolhe_pelo_mes(self):
+        # roda só o trecho da escolha no bash de verdade, com o mês fixo
+        linhas = [l for l in self.s.splitlines() if l.startswith(("ROTACAO=(", "ORIGEM="))]
+        for mes, esperado in (("01", "203"), ("08", "205"), ("09", "200"), ("12", "203")):
+            trecho = "\n".join(linhas).replace("$(date +%m)", mes).replace("; TESTE=299", "") + "\necho $ORIGEM"
+            r = subprocess.run(["bash", "-c", trecho], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), esperado, f"mês {mes}: {r.stderr}")
+
+    def test_ct_invalido_para_antes_de_tudo(self):
+        for arg in ("299", "abc", "1000"):
+            r = subprocess.run(["bash", os.path.join(BIN, "homelab-teste-restauracao.sh"), arg],
+                               capture_output=True, text=True, timeout=10)
+            self.assertEqual(r.returncode, 2, arg)
+            self.assertIn("CT inválido", r.stdout)
+
+    def test_nao_apaga_o_proprio_cron(self):
+        self.assertNotIn("rm -f /etc/cron.d/homelab-teste-restauracao", self.s)
+
+    def test_cron_mensal(self):
+        cron = ler(os.path.join(os.path.dirname(BIN) if BIN != "/usr/local/bin" else "/etc/cron.d",
+                                "cron" if BIN != "/usr/local/bin" else "", "homelab-teste-restauracao"))
+        linha = [l for l in cron.splitlines() if l and not l.startswith(("#", "PATH"))]
+        self.assertEqual(len(linha), 1)
+        self.assertTrue(linha[0].startswith("0 14 15 * * root /usr/local/bin/homelab-teste-restauracao.sh"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -344,6 +344,19 @@ def unidade_host(pasta, extra_env=None):
     return r
 
 
+def unidade_node(repo):
+    """Testes JS (node --test, sem npm e sem rede). Saída no formato do resumo_unittest."""
+    testes = sorted(glob.glob(f"{repo}/tests/*.test.mjs"))
+    if not testes:
+        return None
+    r = sh(["node", "--test"] + testes, timeout=300, cwd=repo)
+    saida = r.stdout + r.stderr
+    n = re.search(r"^# tests (\d+)", saida, re.M)
+    falhas = re.findall(r"^not ok \d+ - (.+)$", saida, re.M)
+    texto = (f"Ran {n.group(1) if n else '?'} tests\n" + "".join(f"FAIL: {f}\n" for f in falhas))
+    return subprocess.CompletedProcess(r.args, r.returncode, texto, "")
+
+
 def resumo_unittest(r):
     saida = (r.stderr or "") + (r.stdout or "")
     m = re.search(r"Ran (\d+) tests?", saida)
@@ -373,6 +386,16 @@ def unidade_em_ct(ctid, projeto, imagem, timeout=900):
         ct(ctid, ["rm", "-r", "--one-file-system", pasta])
 
 
+@teste("E10", "estatico", "Caddyfile válido (caddy validate, antes do reload derrubar todos os .home)")
+def e10():
+    r = ct(204, ["docker", "exec", "caddy", "caddy", "validate", "--config", "/etc/caddy/Caddyfile",
+                 "--adapter", "caddyfile"], timeout=60)
+    if r.returncode == 0 and "Valid configuration" in (r.stdout + r.stderr):
+        return resultado(OK, f"{len(sites_home(ler_caddyfile()))} sites .home, configuração válida")
+    erro = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l.lower()][-1:] or [(r.stderr or r.stdout).strip()[-200:]]
+    return resultado(FALHA, "caddy validate: " + erro[0][:250])
+
+
 @teste("E07", "estatico", "testes de unidade de todos os projetos")
 def e07():
     linhas = []
@@ -383,6 +406,10 @@ def e07():
         "xeon-watch": lambda: unidade_host(f"{PROJETOS}/xeon-watch/tests"),
         "minerva-seerr": lambda: unidade_em_ct(210, "minerva-seerr", "minerva-seerr:local"),
         "wake-center": lambda: unidade_em_ct(204, "wake-center", imagem_wake()),
+        "painel-telemetria (JS)": lambda: unidade_node(f"{PROJETOS}/painel-telemetria"),
+        # sem repositório: os testes moram no próprio CT202 (08/12/2026), com o python3 do CT, sem rede e sem banco
+        "afiliados (CT202)": lambda: ct(202, "cd /opt/affiliate-platform && test -d tests && "
+                                             "python3 -m unittest discover -s tests -t .", timeout=300),
     }
     with cf.ThreadPoolExecutor(6) as ex:
         futs = {ex.submit(f): nome for nome, f in tarefas.items()}
@@ -563,6 +590,56 @@ def v03():
     return juntar(linhas, f"{len(sites)} sites respondem")
 
 
+# 08/12/2026: a página pública "home" do Kuma só tem 6 dos 35 monitores — Jellyfin, *arr, Lucky, Minerva etc. caíam
+# sem o "depois" ver. Agora lê o último heartbeat de TODOS no banco do Kuma (só leitura, como o painel já faz).
+KUMA_Q = r"""
+import json, sqlite3, datetime
+c = sqlite3.connect("file:/opt/monitoring/uptime-kuma/data/kuma.db?mode=ro", uri=True)
+agora = datetime.datetime.utcnow()
+out = []
+for nome, ativo, tipo, intervalo, st, msg, quando in c.execute('''select m.name, m.active, m.type, m.interval, h.status, h.msg, h.time
+        from monitor m left join heartbeat h on h.id = (select max(id) from heartbeat where monitor_id = m.id)'''):
+    idade = (agora - datetime.datetime.fromisoformat(quando[:19])).total_seconds() if quando else None
+    out.append({"nome": nome, "ativo": ativo, "tipo": tipo, "intervalo": intervalo, "status": st,
+                "msg": (msg or "")[:120], "idade": idade})
+print(json.dumps(out))
+"""
+KUMA_TOTAL = [0]
+
+
+def kuma_avaliar(mons):
+    """Regras puras (testadas): fora = FALHA; pendente = AVISO; pausado = INFO; Kuma parado (nenhum monitor de
+    intervalo fixo com batida nos últimos 10 min) = FALHA. Monitores 'push' só batem quando o cron roda: não contam
+    para 'parado'."""
+    linhas = []
+    ativos = [m for m in mons if m.get("ativo")]
+    fora = [m["nome"] for m in ativos if m.get("status") == 0]
+    pend = [m["nome"] for m in ativos if m.get("status") == 2]
+    pausados = [m["nome"] for m in mons if not m.get("ativo")]
+    fixos = [m for m in ativos if m.get("tipo") != "push" and m.get("idade") is not None]
+    if fora:
+        linhas.append((FALHA, "Kuma: fora do ar: " + ", ".join(fora)))
+    if pend:
+        linhas.append((AVISO, "Kuma: pendente (falhou e está tentando de novo): " + ", ".join(pend)))
+    if pausados:
+        linhas.append((INFO, "Kuma: monitores pausados: " + ", ".join(pausados)))
+    if fixos and min(m["idade"] for m in fixos) > 600:
+        linhas.append((FALHA, f"Kuma parou de checar: a batida mais nova tem {min(m['idade'] for m in fixos) / 60:.0f} min"))
+    elif ativos and not fixos:
+        linhas.append((AVISO, "Kuma: nenhum monitor de intervalo fixo com batida"))
+    return linhas
+
+
+def kuma_monitores():
+    r = ct(205, ["python3", "-c", KUMA_Q], timeout=30)
+    try:
+        mons = json.loads(r.stdout)
+    except ValueError:
+        return [(AVISO, "Kuma: não consegui ler o banco (" + (r.stderr.strip()[-120:] or "saída vazia") + ")")]
+    KUMA_TOTAL[0] = len(mons)
+    return kuma_avaliar(mons)
+
+
 @teste("V04", "vivo", "rotas de saúde e monitores do Kuma")
 def v04():
     linhas = []
@@ -579,20 +656,8 @@ def v04():
     chk("minerva /api/saude", lambda: (True, "") if get("http://192.168.1.41:8000/api/saude") is not None else (False, "vazio"))
     chk("wake /api/health", lambda: (lambda d: (d.get("status") == "ok", str(d)[:100]))(get("http://192.168.1.34:8080/api/health")))
     chk("afiliados /health", lambda: (lambda d: (d.get("status") == "ok", str(d)[:100]))(get("http://192.168.1.32:8088/health")))
-    try:
-        try:
-            pagina = get("http://192.168.1.35:3001/api/status-page/home")
-        except OSError:
-            time.sleep(3)
-            pagina = get("http://192.168.1.35:3001/api/status-page/home", timeout=25)
-        nomes = {m["id"]: m["name"] for g in pagina.get("publicGroupList", []) for m in g.get("monitorList", [])}
-        hb = get("http://192.168.1.35:3001/api/status-page/heartbeat/home")["heartbeatList"]
-        fora = [nomes.get(int(k), k) for k, v in hb.items() if v and v[-1]["status"] == 0]
-        if fora:
-            linhas.append((FALHA, "Kuma: fora do ar: " + ", ".join(map(str, fora))))
-    except Exception as e:  # noqa: BLE001
-        linhas.append((AVISO, f"Kuma: não consegui ler a página de status ({e})"))
-    return juntar(linhas, "painel, minerva, wake, afiliados e Kuma ok")
+    linhas += kuma_monitores()
+    return juntar(linhas, f"painel, minerva, wake, afiliados e os {KUMA_TOTAL[0]} monitores do Kuma ok")
 
 
 @teste("V05", "vivo", "DNS (Pi-hole, nomes .home e resolv.conf dos CTs)")
@@ -716,8 +781,9 @@ def tracebacks_no_texto(texto, limite):
     """Núcleo de tracebacks_recentes(), para logs lidos de dentro dos CTs. `limite` = 'AAAA-MM-DD HH:MM:SS'."""
     achados, quando, atual = {}, "", None
     for l in texto.splitlines():
-        if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", l):
-            quando = l[:19]
+        m = re.match(r"\[?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", l)
+        if m:
+            quando = m.group(1)
         if l.startswith("Traceback (most recent call last)"):
             atual = {"script": "?"} if quando >= limite else None
         elif atual is not None:
@@ -733,25 +799,83 @@ def tracebacks_no_texto(texto, limite):
 
 # (CT, log do cron, código): traceback no log depois da última mudança do código = o cron está quebrando agora.
 # 03/12/2026 22h: o resumo do xeon-watch caiu com ValueError e ninguém viu até o usuário estranhar o Discord.
-LOGS_PROJETOS_CT = [(202, "/var/log/xeon-watch.log", "/opt/xeon-watch/watch.py")]
+# 08/12/2026: + crons da plataforma de afiliados (CT202) e o caçador da Oracle (CT209). Os logs da plataforma não têm
+# data por linha: para eles (código None) vale só a ÚLTIMA execução (fim do arquivo). O 4º campo é a idade máxima
+# do log em horas: log parado = o cron deixou de rodar.
+LOGS_PROJETOS_CT = [
+    (202, "/var/log/xeon-watch.log", "/opt/xeon-watch/watch.py", 14),
+    (202, "/var/log/affiliate-shopee-collect.log", None, 14),
+    (202, "/var/log/affiliate-aliexpress-collect.log", None, 14),
+    (202, "/var/log/affiliate-pipeline.log", None, 14),
+    (202, "/var/log/affiliate-backup.log", None, 14),
+    (202, "/var/log/affiliate-conversions.log", None, 26),
+    (202, "/var/log/affiliate-links-categoria.log", None, 26),
+    (202, "/var/log/affiliate-discord.log", None, 14),
+    (209, "/var/log/oracle-arm-retry.log", "/opt/oracle-arm-retry/oracle-arm-retry.sh", 1),
+]
+FIM_SEM_DATA = 3000   # bytes do fim do log = a última execução dos crons sem data por linha
 
 
 @teste("V22", "vivo", "crons dos projetos nos CTs sem traceback desde a última versão")
 def v22():
     linhas, ok = [], []
-    for c, log_, codigo in LOGS_PROJETOS_CT:
-        r = ct(c, f"stat -c %Y {codigo} && tail -c 400000 {log_}", timeout=30)
-        if r.returncode or not r.stdout:
-            linhas.append((AVISO, f"CT{c}: não li {log_} / {codigo}"))
+    for c, log_, codigo, max_h in LOGS_PROJETOS_CT:
+        if str(c) not in cts_rodando():
+            linhas.append((INFO, f"CT{c} desligado: não li {os.path.basename(log_)}"))
             continue
-        mtime, _, texto = r.stdout.partition("\n")
-        desde = max(dt.datetime.now() - dt.timedelta(hours=48), dt.datetime.fromtimestamp(int(mtime)))
-        achados = tracebacks_no_texto(texto, desde.strftime("%Y-%m-%d %H:%M:%S"))
-        for scr, n, erro in achados:
-            linhas.append((FALHA, f"CT{c} {os.path.basename(log_)}: {scr} caiu {n}× desde {desde:%d/%m %H:%M}; último: {erro[:140]}"))
+        nome = os.path.basename(log_)
+        if codigo:
+            r = ct(c, f"stat -c %Y {log_} {codigo} && tail -c 400000 {log_}", timeout=30)
+        else:
+            r = ct(c, f"stat -c %Y {log_} && tail -c {FIM_SEM_DATA} {log_}", timeout=30)
+        if r.returncode or not r.stdout:
+            linhas.append((AVISO, f"CT{c}: não li {log_}" + (f" / {codigo}" if codigo else "")))
+            continue
+        partes = r.stdout.split("\n", 2 if codigo else 1)
+        log_mtime = int(partes[0])
+        texto = partes[-1]
+        idade_h = (time.time() - log_mtime) / 3600
+        if idade_h > max_h:
+            linhas.append((AVISO, f"CT{c} {nome}: sem escrita há {idade_h:.0f} h (esperado até {max_h} h) — o cron parou?"))
+        if codigo:
+            desde = max(dt.datetime.now() - dt.timedelta(hours=48), dt.datetime.fromtimestamp(int(partes[1])))
+            achados = tracebacks_no_texto(texto, desde.strftime("%Y-%m-%d %H:%M:%S"))
+            for scr, n, erro in achados:
+                linhas.append((FALHA, f"CT{c} {nome}: {scr} caiu {n}× desde {desde:%d/%m %H:%M}; último: {erro[:140]}"))
+        else:
+            achados = tracebacks_no_texto(texto, "")
+            for scr, n, erro in achados:
+                linhas.append((FALHA, f"CT{c} {nome}: a última execução caiu ({scr}): {erro[:140]}"))
         if not achados:
-            ok.append(os.path.basename(log_))
-    return juntar(linhas, f"sem traceback em {', '.join(ok)}")
+            ok.append(nome)
+    return juntar(linhas, f"sem traceback em {len(ok)} logs ({', '.join(ok)})")
+
+
+# 08/12/2026: o dump do banco de afiliados (manage.sh backup, 05:45 e 17:45) não era conferido por ninguém.
+DUMP_AFILIADOS = "/opt/affiliate-platform/backups"
+
+
+def avaliar_dumps(lista, agora):
+    """lista = [(mtime, tamanho)] dos .dump, mais novo primeiro. Regras puras (testadas)."""
+    if not lista:
+        return [(FALHA, "nenhum dump em " + DUMP_AFILIADOS)]
+    linhas = []
+    idade_h = (agora - lista[0][0]) / 3600
+    if idade_h > 14:
+        linhas.append((FALHA, f"último dump tem {idade_h:.0f} h (roda às 05:45 e 17:45)"))
+    if lista[0][1] < 1_000_000:
+        linhas.append((FALHA, f"último dump com {lista[0][1]} bytes (vazio ou cortado)"))
+    elif len(lista) > 1 and lista[0][1] < 0.5 * lista[1][1]:
+        linhas.append((AVISO, f"último dump encolheu: {lista[0][1] / 1e6:.0f} MB contra {lista[1][1] / 1e6:.0f} MB do anterior"))
+    return linhas
+
+
+@teste("V23", "vivo", "dump do banco de afiliados recente e com tamanho normal")
+def v23():
+    r = ct(202, f"stat -c '%Y %s' $(ls -1t {DUMP_AFILIADOS}/*.dump 2>/dev/null | head -3) 2>/dev/null", timeout=30)
+    lista = [tuple(map(int, l.split())) for l in r.stdout.splitlines() if l.strip()]
+    probs = avaliar_dumps(lista, time.time())
+    return juntar(probs, f"último dump há {(time.time() - lista[0][0]) / 3600:.1f} h, {lista[0][1] / 1e6:.0f} MB" if lista else "")
 
 
 @teste("V12", "vivo", "qBittorrent: só TCP (uTP derrubava a internet) e espaço livre")

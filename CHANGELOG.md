@@ -2,6 +2,30 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.3] — 08/12/2026
+
+### Novo
+- `homelab-testar`:
+  - **V04 olha os 35 monitores do Kuma**, e não só os 6 da página pública. Lê o último heartbeat de cada um no banco
+    do Kuma (só leitura). Fora do ar = FALHA, pendente = AVISO, pausado = INFO, e o Kuma parado (nenhuma batida nos
+    últimos 10 min) = FALHA. Monitores "push" das coletas não contam como parados.
+  - **V22 olha também os crons da plataforma de afiliados (CT202) e o caçador da Oracle (CT209)**: 9 logs. Os logs sem
+    data por linha são lidos só na última execução. Log sem escrita além do esperado (14 h, 26 h ou 1 h) = AVISO
+    "o cron parou?". Aceita data entre colchetes (`[2026-12-08 14:33:57]`).
+  - **V23 nova**: o dump do banco de afiliados (05:45 e 17:45) tem até 14 h, mais de 1 MB e não encolheu para menos
+    da metade do anterior.
+  - **E10 nova**: `caddy validate` no Caddyfile do CT204, antes que um reload com erro derrube todos os `.home`.
+  - **E07 roda os testes JS do painel** (`node --test tests/*.test.mjs`).
+- **Teste de restauração mensal** (`cron/homelab-teste-restauracao`, dia 15 às 14h): cada mês restaura um CT diferente
+  a partir da cópia no PC (tabela `ROTACAO`; o Pi-hole 2× por ano; o CT206 fica de fora porque a mídia não entra no
+  backup). Pode receber o CT como argumento. O script não apaga mais o próprio cron e não mexe mais no
+  `/etc/vzdump.conf.bak` da migração de outubro.
+- 15 testes a mais (192 no total). A E07 também roda os 160 testes da plataforma de afiliados, que moram no CT202 (`/opt/affiliate-platform/tests`, sem repositório).
+
+### Corrigido
+- `sincronizar.sh` parava no meio quando os testes tinham criado `bin/__pycache__`, deixando os nomes reais nos
+  arquivos copiados (ninguém commitou; o script avisa e para). Agora apaga a pasta antes das trocas.
+
 ## [1.5.2] — 08/12/2026
 
 ### Novo
