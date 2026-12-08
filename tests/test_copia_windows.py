@@ -350,12 +350,10 @@ class TestMain(Base):
                 self.m.main()
         self.m.montar.assert_not_called()
 
-    @unittest.expectedFailure
     def test_montagem_recusada_logo_apos_o_wol_insiste(self):
-        # BUG: testar_gravacao() insiste até 10 min quando a montagem falha (trata CalledProcessError do mount),
-        # mas main() chama montar() uma vez ANTES, fora do try e sem nova tentativa. Se o Windows recém-acordado
-        # abre a porta 445 e recusa o mount (mount error 112/13) nos primeiros segundos, a cópia falha na hora e
-        # a espera de 10 min nunca é usada. Aqui: 1ª montagem recusada, 2ª ok → esperado: cópia concluída.
+        # Corrigido em 08/12/2026 (v1.5.4): main() chamava montar() uma vez ANTES, fora do try e sem nova tentativa;
+        # se o Windows recém-acordado recusasse o mount (error 112/13) nos primeiros segundos, a cópia falhava na hora
+        # sem usar a espera de 10 min do testar_gravacao(). Aqui: 1ª montagem recusada, 2ª ok → cópia concluída.
         self.m.testar_gravacao = self.originais["testar_gravacao"]  # a de verdade, com montar() falso
         self.m.montar.side_effect = [subprocess.CalledProcessError(32, "mount", stderr="mount error(112)"), None, None]
         with mock.patch.object(sys, "argv", [ARQ]), mock.patch("os.path.ismount", return_value=True):

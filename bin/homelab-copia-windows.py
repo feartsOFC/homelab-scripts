@@ -264,8 +264,9 @@ def main():
         desligar_no_fim = "--sem-desligar" not in sys.argv
         ESTADO["acordou"] = desligar_no_fim
 
-    montar()
     try:
+        # 08/12/2026: o montar() solto que ficava aqui, antes do try, falhava de vez se o Windows recém-acordado
+        # recusasse o mount nos primeiros segundos; testar_gravacao() já monta e insiste por até ESPERA_GRAVAR_S.
         testar_gravacao()
         st = os.statvfs(MNT)
         livre_gb = st.f_bavail * st.f_frsize / 1e9

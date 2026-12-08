@@ -12,7 +12,8 @@ EXTRA="$HOME/.checar-segredos-pessoais"
 [ -s "$EXTRA" ] && PESSOAIS="$PESSOAIS|$(grep -v '^#' "$EXTRA" | grep . | paste -sd'|')"
 P="$SEGREDOS"; [ "$PUBLICO" = "--publico" ] && P="$SEGREDOS|$PESSOAIS"
 # linhas que só LEEM o segredo de arquivo/variável de ambiente não são vazamento
-IGNORA='json\.load|open\(|environ|getenv|ENV\(|\$\{?[A-Z_]+\}?\s*$|read -rsp'
+# 08/12/2026: ...e também quando o valor é uma chamada de função (token = lerToken(), token = ml_token()).
+IGNORA='json\.load|open\(|environ|getenv|ENV\(|\$\{?[A-Z_]+\}?\s*$|read -rsp|(senha|password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[A-Za-z_][A-Za-z0-9_.]*\('
 mascara() { sed -E 's/([:=]["'"'"' ]*)[A-Za-z0-9/+_.-]{8,}/\1<…>/g' | cut -c1-200; }
 achou=0
 if grep -rInE "$P" --exclude-dir=.git --exclude=checar-segredos.sh "$PASTA" | grep -vE "$IGNORA" | mascara | grep .; then achou=1; fi

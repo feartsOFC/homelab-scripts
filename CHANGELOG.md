@@ -2,6 +2,16 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.4] — 08/12/2026
+
+### Corrigido
+- **Cópia para o PC Windows:** logo depois do Wake-on-LAN, a montagem da pasta compartilhada era tentada uma vez só,
+  fora do bloco que insiste. Se o Windows ainda acordando recusasse a montagem nos primeiros segundos, a cópia da noite
+  falhava na hora. Agora a montagem entra na espera de até 10 min que já existia para a gravação.
+- **checar-segredos.sh:** `token = lerToken()` e `token = ml_token()` (valor que é uma chamada de função) não são mais
+  barrados. Valor literal continua barrado, mesmo com uma chamada depois na mesma linha (teste novo).
+- Os 3 testes que estavam como falha esperada agora passam (193 testes, nenhuma falha esperada).
+
 ## [1.5.3] — 08/12/2026
 
 ### Novo

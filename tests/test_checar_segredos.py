@@ -77,15 +77,19 @@ class TestChecarSegredos(unittest.TestCase):
             with self.subTest(texto=texto):
                 self.assertLimpo(texto)
 
-    @unittest.expectedFailure
     def test_falso_positivo_conhecido_lerToken(self):
-        # Falso positivo conhecido (docs/projetos.md da memória): no wake-center a variável token recebe lerToken(),
-        # só chama uma função, mas o padrão de valor ([A-Za-z0-9...] com 8 ou mais) casa com "lerToken" (8 letras).
+        # Era falso positivo até 08/12/2026: token recebe lerToken() (só chama uma função) e "lerToken" tem 8 letras.
         self.assertLimpo("const token = " + "lerToken();\n")
 
-    @unittest.expectedFailure
+    def test_valor_literal_continua_barrado(self):
+        # a exceção de 08/12/2026 vale só quando o VALOR é uma chamada de função; literal continua barrado,
+        # inclusive com uma chamada depois na mesma linha
+        self.assertPega("token = " + "'abcdef1234567890'\n")
+        self.assertPega("token = " + "'abcdef1234567890'; usar(token)\n")
+        self.assertPega("api_key: " + "Zm9vYmFyYmF6cXV4  # ler()\n")
+
     def test_falso_positivo_conhecido_ml_token(self):
-        # Mesmo caso no xeon-watch (hoje só no histórico): token recebe ml_token(), e "ml_token" tem 8 caracteres.
+        # Mesmo caso no xeon-watch (hoje só no histórico): token recebe ml_token(). Corrigido em 08/12/2026.
         self.assertLimpo("    token = " + "ml_token()\n")
 
     # --- modo --publico ---
