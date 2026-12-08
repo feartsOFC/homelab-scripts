@@ -2,6 +2,43 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.2] — 08/12/2026
+
+### Novo
+- 139 testes de unidade novos (177 no total), cobrindo todos os scripts que ainda não tinham teste. Nenhum código
+  dos scripts mudou. Os testes rodam sem rede, sem Discord, sem Wake-on-LAN, sem SSH/SMB e sem entrar nos CTs, e só
+  gravam em pastas temporárias. Rodam contra o `bin/` do repositório ou contra a produção (`HOMELAB_BIN=/usr/local/bin`).
+  - `tests/test_copia_windows.py` (cópia dos backups para o PC): retenção de 7 diários + 4 semanais por guest
+    (com `.notes`/`.log` juntos), só copia o que falta, nova tentativa com remontagem em erro de gravação, nunca
+    grava no disco local se o compartilhamento não montou, Wake-on-LAN → cópia → desligamento. Inclui o caso de
+    06/12 (login automático depois do WoL não conta como alguém usando), aviso de falha, trava contra duas cópias
+    ao mesmo tempo e o pacote de configurações do host (30 dias).
+  - `tests/test_checar_segredos.py`: roda o `checar-segredos.sh` de verdade em pastas de exemplo. Cobre o que ele
+    tem que barrar (webhook, token do GitHub, chave privada, senha), o valor mascarado na saída, o que não pode
+    barrar (leitura de variável de ambiente ou de arquivo), o modo `--publico` (MAC, e-mail, Tailscale, nomes do
+    `~/.checar-segredos-pessoais`) e segredos que sobraram só no histórico do git.
+  - `tests/test_energia.py` (Tarifa Branca): postos de horário em dia útil, fim de semana e feriados (inclusive os
+    móveis, pela Páscoa), preço com bandeira e tributos, tarifa da ANEEL guardada e nova tentativa de hora em hora,
+    leitura do SMC, soma minuto a minuto, lacuna de mais de 10 min sem contar, virada do mês e histórico.
+  - `tests/test_trava.py` (trava do host): sistema congelado, disco preso com aviso durante e ao voltar, tolerância
+    maior durante o backup, leitura do kernel (processos bloqueados, erros de disco, PSI) e novas tentativas no Discord.
+  - `tests/test_rede_guarda.py`: ping alto só na 2ª medição seguida, torrent culpado fica parado, torrent inocente
+    volta e chama o diagnóstico, speedtest baixo, intervalo de 30 min, modo cópia em espera e a consulta ao banco
+    do Speedtest Tracker.
+  - `tests/test_avisos.py`: avisos de temperatura (alerta, crítico, ventoinha, intervalo de reenvio, normalizou),
+    servidor ligou (reinício, desligado, queda), backup atrasado, containers (problema, voltou, reinício pelo
+    Docker, CT ocupado), yt-dlp novo, gatilho do Kuma (inclusive a consulta ao banco) e o hook do vzdump.
+
+### Observação
+Os testes acharam um bug e confirmaram dois falsos positivos já conhecidos. Nada foi corrigido nesta versão. Os três
+testes estão marcados como "falha esperada" e passam a falhar de verdade quando alguém corrigir o comportamento.
+- `homelab-copia-windows.py`: o `main()` monta o compartilhamento uma vez antes do teste de gravação, sem nova
+  tentativa. O teste de gravação insiste por até 10 min quando a montagem é recusada, mas se o Windows recém-acordado
+  recusar o `mount` nos primeiros segundos, a cópia falha na hora e essa espera nunca é usada.
+- `checar-segredos.sh`: as linhas do wake-center e do xeon-watch em que a variável `token` recebe `lerToken()` ou
+  `ml_token()` continuam sendo barradas. São os falsos positivos conhecidos: o nome da função tem 8 caracteres e
+  casa com o padrão de valor de segredo.
+
 ## [1.5.1] — 06/12/2026
 
 ### Corrigido

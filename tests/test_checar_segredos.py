@@ -1,0 +1,144 @@
+"""ferramentas/checar-segredos.sh: roda o script de verdade numa pasta temporária com arquivos de exemplo.
+
+HOME aponta para uma pasta temporária (o ~/.checar-segredos-pessoais de quem roda não entra no teste). Os valores
+de exemplo são falsos e montados por partes, para este arquivo não ser pego pelo próprio checador.
+"""
+import os
+import subprocess
+import tempfile
+import unittest
+
+from tests.apoio import RAIZ
+
+SCRIPT = os.path.join(RAIZ, "ferramentas", "checar-segredos.sh")
+WEBHOOK = "https://discord.com/api/" + "webhooks/123456789/abcDEF_ghi-jkl"
+GHP = "ghp" + "_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+
+
+class TestChecarSegredos(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "home")
+        self.pasta = os.path.join(self.tmp.name, "repo")
+        os.makedirs(self.home)
+        os.makedirs(self.pasta)
+
+    def escrever(self, nome, texto):
+        caminho = os.path.join(self.pasta, nome)
+        os.makedirs(os.path.dirname(caminho), exist_ok=True)
+        with open(caminho, "w") as f:
+            f.write(texto)
+
+    def checar(self, *extra):
+        env = {**os.environ, "HOME": self.home, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        r = subprocess.run(["bash", SCRIPT, self.pasta, *extra], capture_output=True, text=True, env=env, timeout=60)
+        return r.returncode, r.stdout
+
+    def assertPega(self, texto, *extra):
+        self.escrever("arquivo.txt", texto)
+        rc, out = self.checar(*extra)
+        self.assertEqual(rc, 1, f"deveria pegar: {texto!r}\n{out}")
+        return out
+
+    def assertLimpo(self, texto, *extra):
+        self.escrever("arquivo.txt", texto)
+        rc, out = self.checar(*extra)
+        self.assertEqual(rc, 0, f"não deveria pegar: {texto!r}\n{out}")
+        self.assertIn("OK: nada suspeito", out)
+
+    # --- o que tem que pegar ---
+    def test_pega_segredos(self):
+        for texto in (f"URL = '{WEBHOOK}'\n",
+                      f"git remote add origin https://{GHP}@github.com/x/y\n",
+                      "-----BEGIN OPENSSH " + "PRIVATE KEY-----\n",
+                      'senha' + ' = "correto-cavalo-bateria"\n',
+                      "api_key" + ": Zm9vYmFyYmF6cXV4\n",
+                      "login admin/" + "admin no primeiro acesso\n",
+                      "Authorization: PVEAPI" + "Token=root@pam!x=1234\n"):
+            with self.subTest(texto=texto):
+                self.assertPega(texto)
+
+    def test_valor_sai_mascarado(self):
+        out = self.assertPega('password' + ' = "SuperSecreta123"\n')
+        self.assertIn("<…>", out)
+        self.assertNotIn("SuperSecreta123", out)
+        self.assertIn("arquivo.txt:1:", out)
+
+    # --- o que não pode pegar ---
+    def test_ler_de_arquivo_ou_ambiente_nao_e_vazamento(self):
+        for texto in ('token = os.environ["DISCORD_TOKEN"]\n',
+                      'token = os.getenv("TOKEN_X")\n',
+                      'senha = json.load(open("/root/x.json"))["senha"]\n',
+                      'PASSWORD=${PASSWORD_DO_ENV}\n',
+                      'read -rsp "senha: " password\n',
+                      "texto qualquer sem nada\n",
+                      "token curto = abc\n"):
+            with self.subTest(texto=texto):
+                self.assertLimpo(texto)
+
+    @unittest.expectedFailure
+    def test_falso_positivo_conhecido_lerToken(self):
+        # Falso positivo conhecido (docs/projetos.md da memória): no wake-center a variável token recebe lerToken(),
+        # só chama uma função, mas o padrão de valor ([A-Za-z0-9...] com 8 ou mais) casa com "lerToken" (8 letras).
+        self.assertLimpo("const token = " + "lerToken();\n")
+
+    @unittest.expectedFailure
+    def test_falso_positivo_conhecido_ml_token(self):
+        # Mesmo caso no xeon-watch (hoje só no histórico): token recebe ml_token(), e "ml_token" tem 8 caracteres.
+        self.assertLimpo("    token = " + "ml_token()\n")
+
+    # --- modo --publico ---
+    def test_dados_pessoais_so_no_modo_publico(self):
+        # montados por partes para este arquivo não ser barrado no próprio repositório público
+        for texto in ("mac do PC: " + ":".join(["aa", "bb", "cc", "dd", "ee", "ff"]) + "\n",
+                      "contato: alguem@" + "g" + "mail.com\n",
+                      "tailscale 100." + "101.102.103\n",
+                      "servidor.tail1234." + "ts" + ".net\n",
+                      "entra pela tail" + "net\n"):
+            with self.subTest(texto=texto):
+                self.assertLimpo(texto)
+                self.assertPega(texto, "--publico")
+
+    def test_ip_fora_da_faixa_do_tailscale_passa(self):
+        # faixa do Tailscale = 100.64/10 (de 100.64 a 100.127): 100.128 e 100.63 ficam fora
+        self.assertLimpo("ips 100.128.1.1 e 100.63.1.1 e 192.168.1.20\n", "--publico")
+
+    def test_padroes_pessoais_do_home(self):
+        with open(os.path.join(self.home, ".checar-segredos-pessoais"), "w") as f:
+            f.write("# nomes da casa\nFulano\n\nBeltrano\n")
+        self.assertPega("o PC do Beltrano\n", "--publico")
+        self.assertLimpo("o PC do Beltrano\n")  # sem --publico os nomes não contam
+        self.assertLimpo("o PC do Ciclano\n", "--publico")
+
+    def test_o_proprio_script_e_o_git_ficam_de_fora(self):
+        self.escrever("checar-segredos.sh", f"exemplo: {WEBHOOK}\n")
+        self.escrever(".git/config", f"url = {WEBHOOK}\n")
+        rc, out = self.checar()
+        self.assertEqual(rc, 0, out)
+
+    def test_historico_git(self):
+        # segredo commitado e apagado depois: some da pasta mas continua no histórico
+        g = ["git", "-C", self.pasta, "-c", "user.name=teste", "-c", "user.email=teste@exemplo.invalid",
+             "-c", "commit.gpgsign=false"]
+        env = {**os.environ, "HOME": self.home, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        subprocess.run(["git", "init", "-q", self.pasta], check=True, env=env)
+        self.escrever("config.py", f"URL = '{WEBHOOK}'\n")
+        subprocess.run(g + ["add", "."], check=True, env=env)
+        subprocess.run(g + ["commit", "-qm", "1"], check=True, env=env)
+        self.escrever("config.py", 'URL = os.environ["URL"]\n')
+        subprocess.run(g + ["commit", "-qam", "2"], check=True, env=env)
+        rc, out = self.checar()
+        self.assertEqual(rc, 1, out)
+        # 2 linhas: o "+URL = ..." do 1º commit e o "-URL = ..." do 2º (a remoção também mostra o valor)
+        self.assertIn("HISTÓRICO GIT: 2 linha(s) suspeitas", out)
+        self.assertNotIn("config.py:1:", out)  # a pasta em si está limpa
+
+    def test_sem_pasta_mostra_uso(self):
+        r = subprocess.run(["bash", SCRIPT], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("uso:", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
