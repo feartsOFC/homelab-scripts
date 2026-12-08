@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.5] — 08/12/2026
+
+### Mudou
+- README: 43 verificações no `homelab-testar` (eram 40 no texto), com o que entrou na v1.5.3 (todos os monitores do
+  Kuma, crons dos CTs, dump do banco, `caddy validate`, testes JS); restauração mensal com rodízio; cotas sem o
+  Mercado Livre, que saiu em 04/12. Só documentação.
+
 ## [1.5.4] — 08/12/2026
 
 ### Corrigido
