@@ -65,7 +65,14 @@ COMO
       Playwright e as libs dos projetos em /root/projetos;
    c) segurança: CVEs que atingem as versões instaladas (prioridade máxima no relatório);
    d) hardware da migração para o Xeon (E5-2680 v4, placas X99, RAM ECC, SSD): novidades e armadilhas — preços
-      já são do xeon-watch, não repita.
+      já são do xeon-watch, não repita;
+   e) PENDÊNCIAS À ESPERA DE VERSÃO NOVA (pedidas pelo usuário; confira todo mês e ponha no topo de
+      "Atualizações disponíveis" se saiu algo; se não saiu, uma linha dizendo que segue pendente):
+      - FlareSolverr (CT206, binário em /opt/flaresolverr, instalada 3.5.2): desde 10/12/2026 não passa do
+        desafio do Cloudflare ("Error solving the challenge. Timeout"), e por isso 1337x, EZTV, ExtraTorrent,
+        Uindex e TorrentKitty ficaram fora do Prowlarr. Procure release > 3.5.2 em
+        github.com/FlareSolverr/FlareSolverr/releases e se as notas citam Cloudflare/Turnstile. O usuário
+        decidiu esperar a versão publicada e NÃO usar o código em desenvolvimento.
 3. Para cada achado útil, diga em qual projeto/CT encaixa e o que mudaria. Leia o código antes de afirmar onde.
 4. Rascunhos: para as até 3 melhores mudanças de código/config, grave um .diff (formato unified, caminhos reais)
    em {pasta}/{mes}/rascunhos/NN-assunto.diff, com comentário no topo: por quê, risco, como testar. NÃO aplique.

@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.1] — 10/12/2026
+
+### Mudou
+- Varredura mensal (`homelab-claude-novidades.py`): item novo **"pendências à espera de versão nova"**. Todo mês o
+  relatório diz se saiu versão nova do que está sendo esperado. O primeiro item é o FlareSolverr acima da 3.5.2, porque a
+  3.5.2 não passa mais do desafio do Cloudflare.
+
 ## [1.7.0] — 10/12/2026
 
 ### Novo
