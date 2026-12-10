@@ -2,6 +2,15 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.0] — 10/12/2026
+
+### Novo
+- **`homelab-testar` mostra o progresso**: uma linha por teste terminado, com % estimada, o teste, o resultado, o
+  tempo gasto e quanto falta (média por teste × testes restantes). Exemplo:
+  `[ 66%] 2/3 · V19 aviso (0.0 s) · 1 s · falta ~1 s`. Sai no stderr, então o `--json` continua limpo.
+- Os resultados aparecem na ordem em que os testes terminam (antes vinham na ordem da lista). O relatório final
+  continua na ordem da lista.
+
 ## [1.6.0] — 08/12/2026
 
 ### Novo

@@ -1469,11 +1469,23 @@ def rodar(grupos, so=None):
 
     # os que medem tempo de resposta rodam primeiro, antes dos que mexem no disco de todos os CTs (V20, V21, E07, P07…)
     primeiro = [t for t in escolhidos if t[0] in SENSIVEIS]
+    total, inicio = len(escolhidos), time.time()
     with cf.ThreadPoolExecutor(6) as ex:
         for lote in (primeiro, [t for t in escolhidos if t[0] not in SENSIVEIS]):
-            for tid, r in ex.map(um, lote):
+            for fut in cf.as_completed([ex.submit(um, t) for t in lote]):
+                tid, r = fut.result()
                 res[tid] = r
+                progresso(len(res), total, inicio, f"{tid} {r['status'].lower()} ({r['segundos']} s)")
     return [res[t[0]] for t in escolhidos]
+
+
+def progresso(feitos, total, inicio, texto):
+    """% estimada no stderr (pedido do usuário, 10/12/2026): aparece no terminal e não mistura com o --json.
+    Previsão = tempo médio por teste até agora × testes que faltam (os testes têm durações bem diferentes)."""
+    gasto = time.time() - inicio
+    falta = gasto / feitos * (total - feitos) if feitos else 0
+    prev = f" · falta ~{falta:.0f} s" if feitos < total else ""
+    print(f"[{feitos * 100 // total:3d}%] {feitos}/{total} · {texto} · {gasto:.0f} s{prev}", file=sys.stderr, flush=True)
 
 
 def imprimir(resultados, cor=True):
