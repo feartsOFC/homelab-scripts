@@ -260,6 +260,43 @@ class TestDesligarPc(Base):
     def test_ssh_sem_resposta(self):
         self.run.side_effect = subprocess.TimeoutExpired("ssh", 60)
         self.assertEqual(self.m.desligar_pc(), " Não consegui desligar o PC.")
+        self.assertEqual(self.comandos(), ["quser"] * 3)  # 3 tentativas e desiste
+        self.assertIn("tentativa 3/3 falhou: sem resposta em 60 s", self.logs())
+        self.assertIn(": Não consegui desligar o PC.", self.logs())  # resultado fica no log do host
+
+    def test_ssh_travado_na_primeira_tenta_de_novo_e_desliga(self):
+        # 11/12/2026: HD do host saturado no fim da cópia, o ssh ficou 60 s sem resposta e o PC ficou ligado
+        self.m.ESTADO["wol"] = time.mktime(time.strptime("11/12/2026 04:22:26", "%d/%m/%Y %H:%M:%S"))
+        respostas = [subprocess.TimeoutExpired("ssh", 60),
+                     types.SimpleNamespace(stdout=quser("11/12/2026 04:22"), returncode=0, stderr=""),
+                     types.SimpleNamespace(stdout="", returncode=0, stderr="")]
+
+        def run(cmd, **kw):
+            r = respostas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        self.run.side_effect = run
+        self.assertEqual(self.m.desligar_pc(), " PC desligado de novo.")
+        self.assertEqual(self.comandos(), ["quser", "quser", "shutdown.exe /s /t 60"])
+        self.assertIn(": PC desligado de novo.", self.logs())
+
+    def test_erro_de_conexao_do_ssh_tenta_de_novo(self):
+        respostas = [types.SimpleNamespace(stdout="", returncode=255, stderr="Connection timed out"),
+                     types.SimpleNamespace(stdout=" USERNAME\n", returncode=0, stderr=""),
+                     types.SimpleNamespace(stdout="", returncode=0, stderr="")]
+        self.run.side_effect = lambda cmd, **kw: respostas.pop(0)
+        self.assertEqual(self.m.desligar_pc(), " PC desligado de novo.")
+        self.assertIn("Connection timed out", self.logs())
+
+    def test_shutdown_ja_agendado_conta_como_desligado(self):
+        # a 1ª tentativa chegou ao Windows mas a resposta não voltou: a 2ª recebe 1190 (já agendado)
+        self.resposta(" USERNAME SESSIONNAME ID STATE IDLE TIME LOGON TIME\n", rc_shutdown=1190)
+        self.assertEqual(self.m.desligar_pc(), " PC desligado de novo.")
+
+    def test_ssh_pelo_lxc_attach(self):
+        # 11/12/2026: pct exec (Perl, ~0,8 s de CPU, lê do HD) trocado por lxc-attach, como no homelab_comum
+        self.assertEqual(self.m.SSH[:5], ["lxc-attach", "-n", "204", "--clear-env", "--"])
 
 
 class TestMain(Base):
@@ -293,7 +330,7 @@ class TestMain(Base):
         return types.SimpleNamespace(stdout="", returncode=0)
 
     def comandos(self):
-        return [c.args[0][-1] if c.args[0][0] == "pct" else c.args[0][0] for c in self.sub.call_args_list]
+        return [c.args[0][-1] if c.args[0][0] == "lxc-attach" else c.args[0][0] for c in self.sub.call_args_list]
 
     def test_acordou_pelo_wol_copia_e_desliga(self):
         # caminho do bug de 06/12/2026 inteiro: WoL → cópia → quser com login automático → shutdown
@@ -310,6 +347,16 @@ class TestMain(Base):
         self.assertEqual(self.comandos(), ["umount", "quser", "shutdown.exe /s /t 60"])  # desmonta antes de desligar
         self.m.modo_copia.inicio.assert_called_once_with("backup-windows")
         self.m.modo_copia.fim.assert_called_once()
+
+    def test_torrents_so_voltam_depois_de_desligar_o_pc(self):
+        # 11/12/2026: retomar os torrents antes do shutdown saturava o HD bem na hora do ssh
+        ordem = []
+        self.m.modo_copia.fim.side_effect = lambda: ordem.append("fim")
+        original = self.falso_run
+        self.sub.side_effect = lambda cmd, **kw: (ordem.append(cmd[-1]), original(cmd, **kw))[1]
+        with mock.patch.object(sys, "argv", [ARQ]):
+            self.m.main()
+        self.assertEqual(ordem[-3:], ["quser", "shutdown.exe /s /t 60", "fim"])
 
     def test_sem_desligar(self):
         with mock.patch.object(sys, "argv", [ARQ, "--sem-desligar"]):
@@ -340,7 +387,7 @@ class TestMain(Base):
         with mock.patch.object(sys, "argv", [ARQ]):
             with self.assertRaises(OSError):
                 self.m.main()
-        self.m.modo_copia.fim.assert_called_once()  # torrents voltam
+        self.m.modo_copia.fim.assert_not_called()  # quem retoma é o __main__, depois de desligar o PC
         self.assertEqual(self.comandos(), ["umount"])
 
     def test_wol_sem_resposta(self):
@@ -409,6 +456,22 @@ class TestFimDoScript(Base):
         self.assertIn("falhou", msg)
         self.assertIn("Permission denied", msg)
         self.assertIn(" PC desligado de novo.\nO backup local", msg)
+
+    def test_falha_retoma_torrents_depois_de_desligar(self):
+        ordem = []
+        def falha():
+            self.m.ESTADO["acordou"] = True
+            raise OSError(5, "EIO")
+        self.m.main.side_effect = falha
+        self.m.desligar_pc.side_effect = lambda: (ordem.append("desligar"), " PC desligado de novo.")[1]
+        self.m.modo_copia.fim.side_effect = lambda: ordem.append("fim")
+        with self.assertRaises(SystemExit):
+            self.rodar()
+        self.assertEqual(ordem, ["desligar", "fim"])
+
+    def test_sucesso_tambem_passa_pelo_fim(self):
+        self.rodar()  # main() é Mock: o finally do __main__ chama fim() (idempotente)
+        self.m.modo_copia.fim.assert_called_once()
 
     def test_falha_com_pc_ja_ligado_nao_desliga(self):
         self.m.main.side_effect = RuntimeError("só 10 GB livres")

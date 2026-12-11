@@ -40,6 +40,8 @@ KEEP_DAILY, KEEP_WEEKLY, KEEP_HOST_DIAS = 7, 4, 30
 MIN_LIVRE_GB = 50
 ESPERA_GRAVAR_S = 600       # quanto tempo insistir no teste de gravação depois de montar
 TENTATIVAS_ARQUIVO = 3      # tentativas por arquivo (com remontagem entre elas)
+TENTATIVAS_SSH, ESPERA_SSH_S, TIMEOUT_SSH_S = 3, 30, 60  # quser/shutdown no PC (11/12/2026)
+SHUTDOWN_AGENDADO = 1190    # shutdown.exe: já tem um desligamento agendado (uma tentativa anterior chegou)
 ESTADO = {"acordou": False, "wol": None}  # wol: hora (epoch) do Wake-on-LAN
 ROTEIRO = "/root/roteiro-restauracao.md"
 HOST_ITENS = ["/etc/pve", "/etc/network/interfaces", "/etc/hosts", "/etc/cron.d", "/etc/vzdump.conf",
@@ -48,7 +50,8 @@ ROOT_GLOBS = ["*.sh", "*.py", "*.md", "*.html", "*.txt", "*.env", "*.crt"]
 
 VAR = "DISCORD_PROXMOX_BACKUP"
 # CT204 tem a chave SSH do Wake Center autorizada no PC Bruno (usuário usuario)
-SSH = ["pct", "exec", "204", "--", "ssh", "-i", "/opt/wake-center/ssh/id_ed25519",
+# 11/12/2026: lxc-attach no lugar do pct exec (o pct carrega Perl do HD e travou com o disco saturado)
+SSH = ["lxc-attach", "-n", "204", "--clear-env", "--", "ssh", "-i", "/opt/wake-center/ssh/id_ed25519",
        "-o", "UserKnownHostsFile=/opt/wake-center/ssh/known_hosts", "-o", "BatchMode=yes",
        "-o", "ConnectTimeout=8", f"usuario@{PC_IP}"]
 DUMP_RE = re.compile(r"^vzdump-(lxc|qemu)-(\d+)-(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d\d)_(\d\d)\.(tar\.zst|vma\.zst)$")
@@ -65,19 +68,40 @@ def enviar(texto):
         log(f"falha ao avisar no Discord: {e}")
 
 
+def ssh_pc(comando):
+    """Roda `comando` no PC pelo SSH do CT204, com até TENTATIVAS_SSH tentativas se o ssh não responder.
+    Devolve o CompletedProcess ou None se todas falharam. 11/12/2026: com o HD do host saturado no fim da cópia
+    o comando ficou 60 s sem resposta, sem chegar ao Windows, e o PC ficou ligado; não havia nova tentativa."""
+    for n in range(1, TENTATIVAS_SSH + 1):
+        try:
+            r = subprocess.run(SSH + [comando], capture_output=True, text=True, errors="replace",
+                               timeout=TIMEOUT_SSH_S)
+            if r.returncode != 255:  # 255 = o próprio ssh falhou (conexão, chave); o resto é do comando
+                return r
+            erro = (r.stderr or "").strip()[:200] or "ssh saiu com 255"
+        except subprocess.TimeoutExpired:
+            erro = f"sem resposta em {TIMEOUT_SSH_S} s"
+        log(f"ssh '{comando}' tentativa {n}/{TENTATIVAS_SSH} falhou: {erro}")
+        if n < TENTATIVAS_SSH:
+            time.sleep(ESPERA_SSH_S)
+    return None
+
+
 def desligar_pc():
     """Desliga o PC que o script ligou — menos se alguém começou a usar no meio da cópia (quser: sessão ativa
-    com teclado/mouse nos últimos 15 min). Devolve o texto para o aviso."""
-    try:
-        q = subprocess.run(SSH + ["quser"], capture_output=True, text=True, errors="replace", timeout=60)
-        # o login automático depois do WoL não conta como alguém usando (06/12/2026: PC ficou 17 h ligado)
-        if em_uso(q.stdout, sessao_auto_desde=ESTADO["wol"]):
-            log("PC Bruno ficou ligado: tem alguém usando")
-            return " PC ficou ligado (tem alguém usando)."
-        r = subprocess.run(SSH + ["shutdown.exe /s /t 60"], capture_output=True, timeout=60)
-        return " PC desligado de novo." if r.returncode == 0 else " Não consegui desligar o PC."
-    except subprocess.TimeoutExpired:
-        return " Não consegui desligar o PC."
+    com teclado/mouse nos últimos 15 min). Devolve o texto para o aviso e grava o resultado no log."""
+    q = ssh_pc("quser")
+    # o login automático depois do WoL não conta como alguém usando (06/12/2026: PC ficou 17 h ligado)
+    if q is None:
+        resultado = " Não consegui desligar o PC."
+    elif em_uso(q.stdout, sessao_auto_desde=ESTADO["wol"]):
+        resultado = " PC ficou ligado (tem alguém usando)."
+    else:
+        r = ssh_pc("shutdown.exe /s /t 60")
+        ok = r is not None and r.returncode in (0, SHUTDOWN_AGENDADO)
+        resultado = " PC desligado de novo." if ok else " Não consegui desligar o PC."
+    log("PC Bruno:" + resultado)
+    return resultado
 
 
 def porta_aberta(porta=445, timeout=3):
@@ -272,11 +296,10 @@ def main():
         livre_gb = st.f_bavail * st.f_frsize / 1e9
         if livre_gb < MIN_LIVRE_GB:
             raise RuntimeError(f"só {livre_gb:.0f} GB livres no PC Bruno")
+        # torrents ficam pausados até o PC desligar: retomar antes saturava o HD bem na hora do ssh (11/12/2026);
+        # em caso de erro quem chama fim() é o bloco do __main__, depois do desligar_pc()
         modo_copia.inicio("backup-windows")
-        try:
-            copiados, bytes_ = copiar_dumps(guests_do_job())
-        finally:
-            modo_copia.fim()
+        copiados, bytes_ = copiar_dumps(guests_do_job())
         pacote_host()
         if os.path.exists(ROTEIRO):
             copiar(ROTEIRO, os.path.join(MNT, "LEIA-ME-restauracao.md"))
@@ -293,6 +316,7 @@ def main():
     log(msg)
     if desligar_no_fim:
         msg += desligar_pc()
+    modo_copia.fim()
     enviar(msg)
 
 
@@ -315,3 +339,5 @@ if __name__ == "__main__":
         enviar(f"⚠️ Cópia do backup para o PC Bruno falhou: {e} {err}".strip()[:1850]
                + extra + "\nO backup local das 02:30 não é afetado; amanhã tenta de novo.")
         sys.exit(1)
+    finally:
+        modo_copia.fim()  # retoma os torrents mesmo com erro (idempotente)

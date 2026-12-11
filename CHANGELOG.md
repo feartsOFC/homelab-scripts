@@ -2,6 +2,19 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.2] — 11/12/2026
+
+### Corrigido
+- **Cópia para o PC Windows: o PC ficava ligado quando o disco do host estava saturado.** No fim da cópia o script
+  retomava os torrents e logo depois chamava o `quser`/`shutdown` pelo SSH. Com o HD cheio de trabalho, o comando ficou
+  60 s sem resposta, não chegou ao Windows e o script desistiu sem tentar de novo. Agora:
+  - os torrents só voltam **depois** de o PC desligar (também quando a cópia falha);
+  - o SSH passa por `lxc-attach`, e não mais por `pct exec`, que é mais lento e lê do HD;
+  - até 3 tentativas, com 30 s entre elas, quando o SSH não responde ou não conecta. O `shutdown` que já estava
+    agendado (código 1190) conta como desligado;
+  - o resultado ("desligado de novo", "não consegui", "ficou ligado") vai também para o log do host, e não só para o
+    Discord.
+
 ## [1.7.1] — 10/12/2026
 
 ### Mudou
