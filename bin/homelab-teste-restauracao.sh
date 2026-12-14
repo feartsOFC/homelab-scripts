@@ -7,6 +7,7 @@
 # sem rede e sem onboot, confere que sobe, apaga só o 299, desliga o PC se foi acordado para isso e avisa no canal
 # de backup do Discord. O CT original não é tocado. Resultado também em /root/teste-restauracao-ct<CT>.txt e no
 # /root/mudancas-homelab.md (seção do dia em que rodou).
+# 14/12/2026: comandos dentro dos CTs por lxc-attach (o que o `pct exec` faz por baixo, sem o Perl do Proxmox).
 set -u
 #           jan fev mar abr mai jun jul ago set out nov dez
 ROTACAO=(-  203 204 202 210 207 201 204 205 200 208 209 203)
@@ -15,7 +16,7 @@ ORIGEM=${1:-${ROTACAO[10#$(date +%m)]}}; TESTE=299
 PC=192.168.1.20; MAC=001122334455
 MNT=/mnt/win-backup; CRED=/root/.win-backup.cred
 OUT=/root/teste-restauracao-ct$ORIGEM.txt
-SSH=(pct exec 204 -- ssh -i /opt/wake-center/ssh/id_ed25519 -o UserKnownHostsFile=/opt/wake-center/ssh/known_hosts
+SSH=(lxc-attach -n 204 --clear-env -- ssh -i /opt/wake-center/ssh/id_ed25519 -o UserKnownHostsFile=/opt/wake-center/ssh/known_hosts
      -o BatchMode=yes -o ConnectTimeout=8 "usuario@$PC")
 ACORDEI=0; APAGADO=1; INICIO=$(date +%s)
 exec > >(tee "$OUT") 2>&1
@@ -107,10 +108,10 @@ grep -q '^net0' /etc/pve/lxc/$TESTE.conf && falhou "CT$TESTE ainda tem rede; nã
 pct start $TESTE || falhou "CT$TESTE não ligou"
 sleep 20
 echo "--- dentro do CT$TESTE:"
-pct exec $TESTE -- bash -c 'hostname; uptime; df -h / | tail -1; echo "falhas:"; systemctl --failed --no-legend --plain; ls -d /opt/* 2>/dev/null' ||
+lxc-attach -n $TESTE --clear-env -- bash -c 'hostname; uptime; df -h / | tail -1; echo "falhas:"; systemctl --failed --no-legend --plain; ls -d /opt/* 2>/dev/null' ||
     falhou "não consegui rodar comandos no CT$TESTE"
-FALHAS=$(pct exec $TESTE -- systemctl --failed --no-legend --plain | grep -vc 'networking\|systemd-networkd-wait-online\|ifupdown')
-ESTADO=$(pct exec $TESTE -- systemctl is-system-running 2>/dev/null)
+FALHAS=$(lxc-attach -n $TESTE --clear-env -- systemctl --failed --no-legend --plain | grep -vc 'networking\|systemd-networkd-wait-online\|ifupdown')
+ESTADO=$(lxc-attach -n $TESTE --clear-env -- systemctl is-system-running 2>/dev/null)
 
 # 5. limpa e avisa
 limpar

@@ -2,6 +2,15 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.4] — 14/12/2026
+
+### Mudou
+- **Teste de restauração entra nos CTs com `lxc-attach`, e não mais com `pct exec`.** Vale para o SSH até o PC
+  (saindo pelo CT do Wake Center) e para os comandos dentro do CT de teste (`hostname`/`uptime`/`df`, serviços com
+  falha, estado do systemd). O `pct exec` sobe o Perl do Proxmox a cada chamada; o `lxc-attach -n <ct> --clear-env --`
+  faz o mesmo direto. `pct restore/start/stop/destroy` continuam (não têm equivalente no `lxc-attach`). Teste novo
+  impede que o `pct exec` volte ao script.
+
 ## [1.7.3] — 14/12/2026
 
 ### Corrigido

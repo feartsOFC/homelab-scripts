@@ -305,6 +305,12 @@ class TestCron(unittest.TestCase):
 
 
 class TestTesteRestauracao(unittest.TestCase):
+    def test_entra_nos_cts_por_lxc_attach(self):
+        """Preferência de 14/12/2026: script do host entra nos CTs com lxc-attach, não pct exec (Perl a cada chamada)."""
+        for n, l in enumerate(ler(os.path.join(BIN, "homelab-teste-restauracao.sh")).splitlines(), 1):
+            if not l.strip().startswith("#"):
+                self.assertNotIn("pct exec", l, f"linha {n}")
+
     def test_sem_data_fixa(self):
         """Data fixa no script fazia o teste olhar o dia errado (H7)."""
         for n, l in enumerate(ler(os.path.join(BIN, "homelab-teste-restauracao.sh")).splitlines(), 1):
