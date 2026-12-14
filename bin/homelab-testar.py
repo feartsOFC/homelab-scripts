@@ -594,6 +594,23 @@ def v02():
     return juntar(linhas, f"containers ok em {len(cts)} CTs")
 
 
+# 14/12/2026: opnsense.home dava FALHA (502) todo dia desde que a VM212 foi parada de propósito no fim da PoC (12/12).
+# Site cujo guest está parado e com onboot=0 é decisão, não queda: vira INFO. Se o guest ligar, volta a ser testado.
+SITES_DE_GUEST = {"opnsense.home": "212"}
+
+
+def guest_parado_de_proposito(vmid):
+    """True só se a VM está parada E tem onboot diferente de 1 (comando falhando → False: na dúvida, FALHA)."""
+    try:
+        txt = open(f"/etc/pve/qemu-server/{vmid}.conf").read().split("\n[", 1)[0]
+    except OSError:
+        return False
+    if re.search(r"^onboot:\s*1", txt, re.M):
+        return False
+    r = sh(["qm", "status", str(vmid)], timeout=20)
+    return r.returncode == 0 and r.stdout.strip() == "status: stopped"
+
+
 @teste("V03", "vivo", "sites .home respondem pelo Caddy")
 def v03():
     sites = sites_home(ler_caddyfile())
@@ -605,7 +622,10 @@ def v03():
     for s, c in codigos.items():
         if c == "000" or c.startswith("5"):
             c2 = curl_codigo(s, timeout=25)  # 2ª chance, sozinho: com o HDD ocupado a 1ª pode passar de 10 s
-            if c2 == "000" or c2.startswith("5"):
+            if (c2 == "000" or c2.startswith("5")) and s in SITES_DE_GUEST \
+                    and guest_parado_de_proposito(SITES_DE_GUEST[s]):
+                linhas.append((INFO, f"{s}: HTTP {c2} — VM{SITES_DE_GUEST[s]} parada de propósito (onboot=0)"))
+            elif c2 == "000" or c2.startswith("5"):
                 linhas.append((FALHA, f"{s}: HTTP {c2}"))
             else:
                 linhas.append((INFO, f"{s}: lento sob carga (1ª tentativa sem resposta em 10 s, 2ª HTTP {c2})"))

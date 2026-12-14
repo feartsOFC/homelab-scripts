@@ -2,6 +2,14 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.3] — 14/12/2026
+
+### Corrigido
+- **`homelab-testar`: site de VM parada de propósito não conta mais como FALHA.** O V03 (sites `.home` pelo Caddy)
+  acusava 502 todos os dias num site cuja VM foi desligada de propósito. Agora, se o site está em `SITES_DE_GUEST`
+  e a VM está parada **e** com `onboot` diferente de 1, o resultado é `info` ("parada de propósito"). Se a VM tiver
+  `onboot: 1`, estiver ligada ou o `qm status` falhar, continua FALHA. 4 testes novos.
+
 ## [1.7.2] — 11/12/2026
 
 ### Corrigido

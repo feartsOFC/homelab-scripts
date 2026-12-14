@@ -133,6 +133,28 @@ class TestNovasChecagens(Seguro):
     def setUpClass(cls):
         cls.t = carregar_testar()
 
+    def _v03(self, onboot, status_qm, codigo="502"):
+        conf = f"boot: order=sata0\n{onboot}\n[snap]\nonboot: 1\n"
+        with mock.patch.object(self.t, "ler_caddyfile", return_value="opnsense.home, opnsense.home.arpa {\n"), \
+                mock.patch.object(self.t, "curl_codigo", return_value=codigo), \
+                mock.patch.object(self.t, "sh", return_value=_cp(0, status_qm)), \
+                mock.patch("builtins.open", mock.mock_open(read_data=conf)):
+            return self.t.v03()
+
+    def test_v03_vm_parada_de_proposito_e_info(self):
+        r = self._v03("onboot: 0", "status: stopped\n")
+        self.assertEqual(r["status"], "info")
+        self.assertIn("VM212 parada de propósito", r["linhas"][0])
+
+    def test_v03_vm_com_onboot_1_parada_e_falha(self):
+        self.assertEqual(self._v03("onboot: 1", "status: stopped\n")["status"], "FALHA")
+
+    def test_v03_vm_ligada_com_502_e_falha(self):
+        self.assertEqual(self._v03("onboot: 0", "status: running\n")["status"], "FALHA")
+
+    def test_v03_site_respondendo_e_ok(self):
+        self.assertEqual(self._v03("onboot: 0", "status: stopped\n", codigo="200")["status"], "ok")
+
     def test_e11_valido(self):
         with mock.patch.object(self.t, "ct", return_value=_cp(0, "Checking /etc/prometheus/prometheus.yml\n"
                                                                  " SUCCESS: ... valid prometheus config file syntax\n")):
