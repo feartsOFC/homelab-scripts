@@ -37,7 +37,11 @@ def main():
     atual = instalada()
     if atual is None:
         return  # Lavalink fora do ar: o aviso de containers já cobre
-    nova, data, link = ultima()
+    try:
+        nova, data, link = ultima()
+    except Exception as e:  # GitHub/DNS fora (14/12/2026: antes caía com traceback no log); tenta amanhã
+        log(f"ytdlp: não consegui ver a última versão no GitHub ({e}); tento na próxima rodada")
+        return
 
     if "--teste" in sys.argv:
         situacao = "em dia" if nova == atual else f"desatualizado (nova: {nova})"

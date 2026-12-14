@@ -9,7 +9,7 @@
 - em_uso(): lê a saída do `quser` do Windows e diz se alguém está usando o PC (antes de desligar um PC
   que um worker ligou); com `sessao_auto_desde`, ignora o login automático que o Windows faz ao acordar.
 - gravar_json(): grava um estado em .tmp e troca de uma vez (disco cheio ou queda no meio não deixa o arquivo
-  truncado, que seria lido como vazio e repetiria avisos).
+  truncado, que seria lido como vazio e repetiria avisos); se o conteúdo não mudou, não grava.
 
 Os scripts com `#!/usr/bin/python3 -I` não enxergam a própria pasta: antes do import, fazem
 sys.path.append("/usr/local/bin").
@@ -102,11 +102,21 @@ def cts_rodando():
 
 
 def gravar_json(arq, dado, **kw):
+    """Grava só se o conteúdo mudou (14/12/2026: containers, rede-guarda e temperatura regravavam o mesmo estado a
+    cada 5–10 min, ~720 gravações por dia no HD do host). Devolve True se gravou."""
+    texto = json.dumps(dado, **kw)
+    try:
+        with open(arq) as f:
+            if f.read() == texto:
+                return False
+    except (OSError, ValueError):
+        pass
     os.makedirs(os.path.dirname(arq) or ".", exist_ok=True)
     tmp = f"{arq}.tmp"
     with open(tmp, "w") as f:
-        json.dump(dado, f, **kw)
+        f.write(texto)
     os.replace(tmp, arq)
+    return True
 
 
 def em_paralelo(func, itens, maximo=6):

@@ -821,11 +821,25 @@ def tracebacks_recentes(arq, horas=24):
 
 def tracebacks_no_texto(texto, limite):
     """Núcleo de tracebacks_recentes(), para logs lidos de dentro dos CTs. `limite` = 'AAAA-MM-DD HH:MM:SS'."""
-    achados, quando, atual = {}, "", None
+    achados, quando, atual, ultimo = {}, "", None, None
     for l in texto.splitlines():
         m = re.match(r"\[?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", l)
         if m:
             quando = m.group(1)
+        # exceção encadeada (14/12/2026): a 1ª parte é a exceção de dentro (ex.: urllib/request.py), a 2ª é a do
+        # script. É um erro só: desconta a 1ª, senão conta 2× e acusa o arquivo da biblioteca.
+        if ultimo and (l.startswith("During handling of the above exception")
+                       or l.startswith("The above exception was the direct cause")):
+            n, e = achados[ultimo]
+            if n > 1:
+                achados[ultimo] = (n - 1, e)
+            else:
+                del achados[ultimo]
+            ultimo = None
+            continue
+        if l.strip():
+            if not l.startswith((" ", "Traceback")) and atual is None:
+                ultimo = None
         if l.startswith("Traceback (most recent call last)"):
             atual = {"script": "?"} if quando >= limite else None
         elif atual is not None:
@@ -835,7 +849,8 @@ def tracebacks_no_texto(texto, limite):
             elif re.match(r"^[\w.]+(Error|Exception|Interrupt|Exit)\b", l):
                 n, _ = achados.get(atual["script"], (0, ""))
                 achados[atual["script"]] = (n + 1, l.strip())
-                atual = None
+                ultimo, atual = atual["script"], None
+                continue
     return [(s, n, e) for s, (n, e) in achados.items()]
 
 

@@ -354,6 +354,14 @@ class TestYtdlp(Base):
         self.rodar()
         self.assertFalse(os.path.exists(self.m.STATE))
 
+    def test_github_fora_nao_cai_com_traceback(self):
+        # 14/12/2026: DNS fora no horário do cron → traceback no log; agora uma linha e tenta amanhã
+        self.m.ultima.side_effect = OSError("Temporary failure in name resolution")
+        self.rodar()
+        self.m.enviar.assert_not_called()
+        self.assertFalse(os.path.exists(self.m.STATE))
+        self.assertIn("GitHub", self.m.log.call_args.args[0])
+
     def test_versao_instalada_pelo_docker_exec(self):
         m = carregar(self.ARQ)
         m.no_ct = mock.Mock(return_value=types.SimpleNamespace(returncode=0, stdout="2026.11.23\n"))

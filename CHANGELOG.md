@@ -2,6 +2,21 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.7.5] — 14/12/2026
+
+### Corrigido
+- **`homelab-testar`: exceção encadeada conta uma queda só, no script certo.** Quando um erro acontece enquanto outro
+  é tratado (ex.: `ConnectionRefusedError` dentro do `URLError` do urllib), o Python escreve dois tracebacks
+  ligados por "During handling of the above exception…". O V11/V22 contavam duas quedas e acusavam o arquivo da
+  biblioteca (`request.py caiu com traceback 3×`). Agora a primeira parte é descontada e só o script aparece.
+- **Aviso do yt-dlp não cai mais com traceback quando o GitHub/DNS está fora.** Escreve uma linha no log e tenta de
+  novo no dia seguinte.
+
+### Mudou
+- **Estado igual não é regravado no disco.** `gravar_json()` (usado por todos os avisos) compara com o que já está
+  no arquivo e só grava se mudou. Os avisos de containers (5 em 5 min), guarda da rede (5 em 5 min) e temperatura
+  (10 em 10 min) regravavam o mesmo conteúdo ~720 vezes por dia no HD.
+
 ## [1.7.4] — 14/12/2026
 
 ### Mudou

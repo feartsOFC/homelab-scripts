@@ -98,6 +98,17 @@ class TestComum(unittest.TestCase):
                 hc.gravar_json(arq, {"ruim": object()})
             self.assertEqual(json.loads(ler(arq)), {"bom": True})
 
+    def test_gravar_json_nao_regrava_igual(self):
+        # 14/12/2026: estado igual não vai de novo para o HD (crons de 5 em 5 min)
+        with tempfile.TemporaryDirectory() as d:
+            arq = os.path.join(d, "estado.json")
+            self.assertTrue(hc.gravar_json(arq, {"a": 1}, indent=1))
+            os.utime(arq, (1, 1))
+            self.assertFalse(hc.gravar_json(arq, {"a": 1}, indent=1))
+            self.assertEqual(os.stat(arq).st_mtime, 1)
+            self.assertTrue(hc.gravar_json(arq, {"a": 2}, indent=1))
+            self.assertEqual(json.loads(ler(arq)), {"a": 2})
+
     def test_em_paralelo_mantem_ordem(self):
         self.assertEqual(hc.em_paralelo(lambda x: x * 2, range(10)), list(range(0, 20, 2)))
         self.assertEqual(hc.em_paralelo(lambda x: x, []), [])
@@ -388,6 +399,21 @@ class TestTestar(unittest.TestCase):
         self.assertEqual([(s, n) for s, n, _ in r], [("watch.py", 1)])
         self.assertIn("ValueError", r[0][2])
         self.assertEqual(self.t.tracebacks_no_texto(texto, "2026-12-04 00:00:00"), [])  # antes da versão nova: não conta
+
+    def test_traceback_encadeado_conta_uma_vez_no_script(self):
+        # formato real do homelab-avisos.log (14/12/2026): URLError dentro de ConnectionRefusedError. Antes contava
+        # 2 quedas e acusava "request.py" (biblioteca) além do script.
+        texto = ("2026-12-14 00:12:01 x\nTraceback (most recent call last):\n"
+                 '  File "/usr/lib/python3.13/urllib/request.py", line 1319, in do_open\n'
+                 "ConnectionRefusedError: [Errno 111] Connection refused\n\n"
+                 "During handling of the above exception, another exception occurred:\n\n"
+                 "Traceback (most recent call last):\n"
+                 '  File "/usr/local/bin/homelab-minerva-entrega.py", line 729, in <module>\n'
+                 "urllib.error.URLError: <urlopen error [Errno 111] Connection refused>\n"
+                 "Traceback (most recent call last):\n  File \"/x/a.py\", line 1\nValueError: outro\n")
+        r = sorted(self.t.tracebacks_no_texto(texto, "2026-12-14 00:00:00"))
+        self.assertEqual([(s, n) for s, n, _ in r], [("a.py", 1), ("homelab-minerva-entrega.py", 1)])
+        self.assertIn("URLError", r[1][2])
 
     def test_coletor_removido_fora_do_p09(self):
         self.assertIn("collect_mercadolivre", self.t.COLETORES_REMOVIDOS)
