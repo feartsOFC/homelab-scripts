@@ -18,7 +18,9 @@ mascara() { sed -E 's/([:=]["'"'"' ]*)[A-Za-z0-9/+_.-]{8,}/\1<…>/g' | cut -c1-
 achou=0
 if grep -rInE "$P" --exclude-dir=.git --exclude=checar-segredos.sh "$PASTA" | grep -vE "$IGNORA" | mascara | grep .; then achou=1; fi
 if git -C "$PASTA" rev-parse --git-dir >/dev/null 2>&1; then
-  n=$(git -C "$PASTA" log -p --all -- . ':!scripts/checar-segredos.sh' 2>/dev/null | grep -E "$P" | grep -cvE "$IGNORA")
+  # 15/12/2026: o script mora em scripts/ aqui e em ferramentas/ no homelab-scripts; o sincronizar.sh tem os padrões
+  # para gerar a cópia pública. Os três ficam fora da busca no histórico (a versão atual do sincronizar.sh continua checada acima).
+  n=$(git -C "$PASTA" log -p --all -- . ':!scripts/checar-segredos.sh' ':!ferramentas/checar-segredos.sh' ':!sincronizar.sh' 2>/dev/null | grep -E "$P" | grep -cvE "$IGNORA")
   [ "$n" -gt 0 ] && { echo "HISTÓRICO GIT: $n linha(s) suspeitas (git -C $PASTA log -p | grep -nE ...)"; achou=1; }
 fi
 [ $achou = 0 ] && echo "OK: nada suspeito em $PASTA${PUBLICO:+ (modo público)}"

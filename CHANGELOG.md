@@ -2,6 +2,16 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.9.1] — 15/12/2026
+
+### Corrigido
+- **`checar-segredos.sh`: a busca no histórico do git deixa de fora o lugar certo.** A exclusão apontava
+  `scripts/checar-segredos.sh`, mas neste repositório o checador fica em `ferramentas/`. Com isso, os padrões do
+  próprio checador e os do `sincronizar.sh` (que monta a cópia pública) apareciam como "linhas suspeitas" no histórico,
+  e o `sincronizar.sh` terminava sempre com "PAROU". Agora ficam de fora `scripts/checar-segredos.sh`,
+  `ferramentas/checar-segredos.sh` e `sincronizar.sh`. A versão atual do `sincronizar.sh` continua sendo checada na
+  pasta, e qualquer outro arquivo com segredo no histórico continua sendo pego (teste novo).
+
 ## [1.9.0] — 15/12/2026
 
 ### Novo

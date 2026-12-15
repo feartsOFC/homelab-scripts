@@ -138,6 +138,31 @@ class TestChecarSegredos(unittest.TestCase):
         self.assertIn("HISTÓRICO GIT: 2 linha(s) suspeitas", out)
         self.assertNotIn("config.py:1:", out)  # a pasta em si está limpa
 
+    def test_historico_ignora_o_checador_e_o_sincronizar(self):
+        # 15/12/2026: a exclusão apontava scripts/checar-segredos.sh, mas aqui ele fica em ferramentas/; com os padrões
+        # do próprio checador e do sincronizar.sh no histórico, o sincronizar.sh saía sempre com "PAROU".
+        g = ["git", "-C", self.pasta, "-c", "user.name=teste", "-c", "user.email=teste@exemplo.invalid",
+             "-c", "commit.gpgsign=false"]
+        env = {**os.environ, "HOME": self.home, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        subprocess.run(["git", "init", "-q", self.pasta], check=True, env=env)
+        for nome in ("ferramentas/checar-segredos.sh", "sincronizar.sh"):
+            self.escrever(nome, f"exemplo: {WEBHOOK}\n")
+        subprocess.run(g + ["add", "."], check=True, env=env)
+        subprocess.run(g + ["commit", "-qm", "1"], check=True, env=env)
+        self.escrever("sincronizar.sh", "limpo\n")  # a versão atual do sincronizar.sh continua checada na pasta
+        subprocess.run(g + ["commit", "-qam", "2"], check=True, env=env)
+        rc, out = self.checar()
+        self.assertEqual(rc, 0, out)
+        # outro arquivo com segredo no histórico continua sendo pego
+        self.escrever("outro.py", f"URL = '{WEBHOOK}'\n")
+        subprocess.run(g + ["add", "."], check=True, env=env)
+        subprocess.run(g + ["commit", "-qm", "3"], check=True, env=env)
+        self.escrever("outro.py", "limpo\n")
+        subprocess.run(g + ["commit", "-qam", "4"], check=True, env=env)
+        rc, out = self.checar()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("HISTÓRICO GIT: 2 linha(s) suspeitas", out)
+
     def test_sem_pasta_mostra_uso(self):
         r = subprocess.run(["bash", SCRIPT], capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
