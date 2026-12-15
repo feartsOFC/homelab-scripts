@@ -2,6 +2,18 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.9.0] — 15/12/2026
+
+### Novo
+- **`homelab-seed-privados.py`: proporção positiva nos trackers privados.** O qBit da casa não semeia: a proporção
+  máxima global é 0 e não há vaga de upload na fila, e o Radarr/Sonarr apaga o torrent logo depois de importar.
+  Num tracker privado, isso é "hit and run". A cada 2 min (`cron/homelab-seed-privados`), todo torrent **privado** (pela
+  flag do .torrent, sem lista de domínios) das categorias radarr/sonarr recebe limites próprios sem fim. Depois de
+  completo, passa a "forçar início" (ignora a fila). Quando bate proporção 1,1 **e** 7 dias semeando, o "forçar" sai e
+  o limite vira 0: o qBit para e o Radarr/Sonarr remove como sempre (a biblioteca fica, porque é hardlink).
+  Etiquetas `privado` e `privado-ok`. Só age quando algo está diferente do desejado. `--ver` mostra sem mudar.
+  Público continua igual.
+
 ## [1.8.0] — 15/12/2026
 
 ### Novo

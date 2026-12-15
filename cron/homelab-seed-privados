@@ -1,0 +1,5 @@
+# Proporção positiva nos trackers privados (qBit do CT206): torrent privado do Radarr/Sonarr semeia até
+# proporção 1,1 e 7 dias antes de poder ser apagado. Desde 15/12/2026. Log: /var/log/homelab-avisos.log (seed-privados)
+# A cada 2 min: o Radarr/Sonarr confere a fila a cada ~1 min, e a regra global do qBit para o torrent ao terminar.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+1-59/2 * * * * root flock -n /run/homelab-seed-privados.lock /usr/local/bin/homelab-seed-privados.py >/dev/null 2>>/var/log/homelab-avisos.log

@@ -28,6 +28,7 @@ chama e como testar (`--teste`).
 | `homelab-temp-discord.py` | cron, 10 min | temperatura da CPU/discos e ventoinha parada |
 | `homelab-ytdlp-discord.py` | cron, diário | saiu yt-dlp novo e a imagem do bot de música ainda usa o antigo (o Diun não enxerga isso) |
 | `homelab-busca-dublado.py` | cron, 2x/dia | pede ao Radarr uma busca dos filmes que chegaram há até 45 dias sem áudio em português; o perfil do Radarr troca o arquivo quando aparece o dublado. `--ver` só lista |
+| `homelab-seed-privados.py` | cron, a cada 2 min | torrent de tracker **privado** do Radarr/Sonarr semeia até proporção 1,1 e 7 dias antes de poder ser apagado (o qBit da casa não semeia os públicos). `--ver` mostra o que faria |
 
 ### Backup
 
