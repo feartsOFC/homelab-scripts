@@ -1,0 +1,5 @@
+# Busca ativa do dublado (áudio PT) para filmes novos do Radarr (CT206). Desde 15/12/2026.
+# 2x/dia pede ao Radarr uma busca dos filmes com arquivo de até 45 dias e sem áudio PT; o perfil troca o arquivo
+# sozinho quando aparece release Dual/PT-BR. Log: /var/log/homelab-avisos.log (prefixo busca-dublado)
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 9,21 * * * root flock -n /run/homelab-busca-dublado.lock /usr/local/bin/homelab-busca-dublado.py >/dev/null 2>>/var/log/homelab-avisos.log

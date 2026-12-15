@@ -2,6 +2,16 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.8.0] — 15/12/2026
+
+### Novo
+- **`homelab-busca-dublado.py`: busca do dublado para filmes novos.** Filme que chega só com áudio estrangeiro
+  (comum no dia do lançamento digital) entra numa busca 2x/dia (`cron/homelab-busca-dublado`, 9h17 e 21h17) por até
+  45 dias depois de o arquivo chegar. O Radarr recebe um único `MoviesSearch` com até 20 filmes, os mais novos
+  primeiro. Como o perfil pontua "Dual Áudio"/PT-BR com upgrade ligado, o arquivo é trocado sozinho quando o release
+  dublado aparece. Sai da busca quem ganha áudio PT, quem é filme nacional ou quem passa da janela. `--ver` só lista.
+  O RSS dos indexadores públicos perde muito release, por isso a busca é pedida e não esperada.
+
 ## [1.7.5] — 14/12/2026
 
 ### Corrigido

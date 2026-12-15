@@ -27,6 +27,7 @@ chama e como testar (`--teste`).
 | `homelab-backup-discord.py` | cron, diário | guest sem backup com menos de 26 h: pega o caso que o Proxmox não avisa, quando o job nem rodou |
 | `homelab-temp-discord.py` | cron, 10 min | temperatura da CPU/discos e ventoinha parada |
 | `homelab-ytdlp-discord.py` | cron, diário | saiu yt-dlp novo e a imagem do bot de música ainda usa o antigo (o Diun não enxerga isso) |
+| `homelab-busca-dublado.py` | cron, 2x/dia | pede ao Radarr uma busca dos filmes que chegaram há até 45 dias sem áudio em português; o perfil do Radarr troca o arquivo quando aparece o dublado. `--ver` só lista |
 
 ### Backup
 
