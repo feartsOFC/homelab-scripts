@@ -1,0 +1,5 @@
+# Vigia de cadastro dos trackers brasileiros (18/12/2026, projeto trackers BR): só lê as páginas públicas de cadastro
+# e avisa em DISCORD_NOVIDADES quando o texto de "fechado" some. Nunca se inscreve. Log: /var/log/homelab-avisos.log
+# 4x por dia (aberturas do CapybaraBR chegam a durar só 24 h), fora do :00. Para desligar: apagar este arquivo.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+41 1,7,13,19 * * * root flock -n /run/homelab-vigia-cadastros.lock /usr/local/bin/homelab-vigia-cadastros.py >/dev/null 2>>/var/log/homelab-avisos.log

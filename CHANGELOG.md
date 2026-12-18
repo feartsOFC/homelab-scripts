@@ -2,6 +2,17 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.10.0] — 18/12/2026
+
+### Novo
+- **`homelab-vigia-cadastros.py`: aviso quando um tracker brasileiro abre cadastro.** Quatro vezes por dia
+  (`cron/homelab-vigia-cadastros`, 01h41, 07h41, 13h41 e 19h41) o script lê as páginas públicas de cadastro e de
+  aplicação de CapybaraBR, Samaritano, BrasilTracker, BJ-Share e Amigos Share. Cada página tem um texto que aparece
+  quando está fechada ("candidaturas estão encerradas", "somente registros com convite"…). Se a página carrega normal e
+  o texto some, vai um aviso ao canal de novidades: "o cadastro pode ter aberto". Também avisa quando volta a fechar, e
+  quando a página não pôde ser lida em 2 checagens seguidas (site fora, Cloudflare ou texto mudou de lugar).
+  Só leitura: sem login, sem cookie, sem formulário. A inscrição continua manual. `--ver` mostra o estado sem avisar.
+
 ## [1.9.1] — 15/12/2026
 
 ### Corrigido
