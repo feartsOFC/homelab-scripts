@@ -7,6 +7,10 @@
 #   3. copia para dump/ os backups locais que ainda não estão lá (.tar.zst + .notes + .log)
 #   4. gera host/AAAA-MM-DD.tar.zst com as configurações do host (30 dias)
 #   5. retenção por guest: 7 diários + 4 semanais
+#   5b. desde 14/12/2026 (pedido do usuário): os backups ficam SÓ no PC. Apaga do host cada backup dos guests do job
+#       que já está no PC com o mesmo tamanho (nunca os marcados como protegidos) e grava em NO_PC o backup mais novo
+#       de cada guest no PC, que é o que a checagem das 09h (homelab-backup-discord.py) e o homelab-testar V15 leem.
+#       Se a cópia falhar, nada é apagado e o backup local continua valendo.
 #   6. desmonta, desliga o PC se foi acordado só para isso e avisa no Discord (canal de backup)
 # Desde 18/11/2026: antes de copiar testa uma gravação de verdade (até 10 min), cada arquivo tem até 3 tentativas
 # com remontagem, sobras .parcial são apagadas e o PC é desligado também quando a cópia falha (se foi acordado aqui).
@@ -28,7 +32,7 @@ import time
 
 sys.path.append("/usr/local/bin")  # -I tira a pasta do script do sys.path
 import homelab_modo_copia as modo_copia  # noqa: E402  pausa torrents + limite de leitura (28/11/2026)
-from homelab_comum import discord, em_uso, log as _log  # noqa: E402
+from homelab_comum import discord, em_uso, gravar_json, log as _log  # noqa: E402
 
 PC_IP = "192.168.1.20"
 PC_MAC = "001122334455"
@@ -37,6 +41,8 @@ CRED = "/root/.win-backup.cred"
 MNT = "/mnt/win-backup"
 LOCAL = "/var/lib/vz/dump"
 KEEP_DAILY, KEEP_WEEKLY, KEEP_HOST_DIAS = 7, 4, 30
+APAGAR_LOCAL = True        # 14/12/2026: backups só no PC (ver 5b no topo)
+NO_PC = "/var/lib/homelab-avisos/backups-no-pc.json"  # vmid -> epoch do backup mais novo no PC
 MIN_LIVRE_GB = 50
 ESPERA_GRAVAR_S = 600       # quanto tempo insistir no teste de gravação depois de montar
 TENTATIVAS_ARQUIVO = 3      # tentativas por arquivo (com remontagem entre elas)
@@ -277,6 +283,47 @@ def retencao():
     return apagados
 
 
+def data_do_dump(nome):
+    m = DUMP_RE.match(nome)
+    return m and time.mktime(datetime.datetime(*map(int, m.group(3, 4, 5, 6, 7, 8))).timetuple())
+
+
+def apagar_locais(guests):
+    """Apaga do host os backups dos guests do job que já estão no PC com o mesmo tamanho (ele e os irmãos).
+    Os protegidos (.protected) ficam. Devolve (quantos, bytes)."""
+    if not os.path.ismount(MNT):  # sem o PC montado não dá para conferir nada
+        return 0, 0
+    destino = os.path.join(MNT, "dump")
+    apagados, bytes_ = 0, 0
+    for p in sorted(glob.glob(os.path.join(LOCAL, "vzdump-*"))):
+        m = DUMP_RE.match(os.path.basename(p))
+        if not m or m.group(2) not in guests or os.path.exists(p + ".protected"):
+            continue
+        conferidos = all(os.path.exists(os.path.join(destino, os.path.basename(a)))
+                         and os.path.getsize(os.path.join(destino, os.path.basename(a))) == os.path.getsize(a)
+                         for a in irmaos(p))
+        if not conferidos:
+            continue
+        tamanho = os.path.getsize(p)
+        for arq in irmaos(p):
+            os.remove(arq)
+        apagados += 1
+        bytes_ += tamanho
+    return apagados, bytes_
+
+
+def registrar_no_pc():
+    """Guarda no host o backup mais novo de cada guest que está no PC (para as checagens com o PC desligado)."""
+    ultimo = {}
+    for p in glob.glob(os.path.join(MNT, "dump", "vzdump-*")):
+        t = data_do_dump(os.path.basename(p))
+        if t:
+            v = DUMP_RE.match(os.path.basename(p)).group(2)
+            ultimo[v] = max(ultimo.get(v, 0), int(t))
+    if ultimo:
+        gravar_json(NO_PC, ultimo, sort_keys=True)
+
+
 def main():
     inicio = time.time()
     desligar_no_fim = False
@@ -299,11 +346,14 @@ def main():
         # torrents ficam pausados até o PC desligar: retomar antes saturava o HD bem na hora do ssh (11/12/2026);
         # em caso de erro quem chama fim() é o bloco do __main__, depois do desligar_pc()
         modo_copia.inicio("backup-windows")
-        copiados, bytes_ = copiar_dumps(guests_do_job())
+        guests = guests_do_job()
+        copiados, bytes_ = copiar_dumps(guests)
         pacote_host()
         if os.path.exists(ROTEIRO):
             copiar(ROTEIRO, os.path.join(MNT, "LEIA-ME-restauracao.md"))
         apagados = retencao()
+        registrar_no_pc()
+        locais, bytes_locais = apagar_locais(guests) if APAGAR_LOCAL else (0, 0)
         st = os.statvfs(MNT)
         livre_gb = st.f_bavail * st.f_frsize / 1e9
         usado_gb = sum(os.path.getsize(p) for p in glob.glob(os.path.join(MNT, "*", "*"))) / 1e9
@@ -312,7 +362,8 @@ def main():
 
     minutos = (time.time() - inicio) / 60
     msg = (f"💾 Cópia para o PC Bruno ok: {copiados} backups novos ({bytes_ / 1e9:.1f} GB) em {minutos:.0f} min, "
-           f"{apagados} antigos apagados. Ocupando {usado_gb:.0f} GB, {livre_gb:.0f} GB livres no SSD.")
+           f"{apagados} antigos apagados no PC, {locais} apagados do host ({bytes_locais / 1e9:.1f} GB; "
+           f"os backups ficam só no PC). Ocupando {usado_gb:.0f} GB, {livre_gb:.0f} GB livres no SSD.")
     log(msg)
     if desligar_no_fim:
         msg += desligar_pc()

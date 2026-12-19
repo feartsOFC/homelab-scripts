@@ -201,6 +201,7 @@ class TestBackup(Base):
                         {"vmid": 103, "ctime": self.agora - 900 * 3600}]        # excluída: não importa
         self.m.pvesh = mock.Mock(side_effect=self.pvesh)
         self.m.enviar = mock.Mock(name="enviar")
+        self.m.NO_PC = os.path.join(self.tmp.name, "backups-no-pc.json")
 
     def pvesh(self, caminho, *args):
         if caminho == "/cluster/resources":
@@ -215,6 +216,19 @@ class TestBackup(Base):
         self.assertEqual(len(p), 2)
         self.assertRegex(p[0], r"^• \*\*201 bots\*\*: último backup em \d\d/\d\d \d\d:\d\d \(há 30 h\)$")
         self.assertEqual(p[1], "• **202 afiliados**: nenhum backup encontrado")
+
+    def test_backup_que_so_esta_no_pc_conta(self):
+        # 14/12/2026: a cópia apaga do host; o mais novo de cada guest no PC fica em NO_PC
+        import json
+        with open(self.m.NO_PC, "w") as f:
+            json.dump({"201": int(self.agora - 3600), "202": int(self.agora - 2 * 3600)}, f)
+        self.assertEqual(self.m.verificar(), [])
+
+    def test_no_pc_velho_continua_avisando(self):
+        import json
+        with open(self.m.NO_PC, "w") as f:
+            json.dump({"201": int(self.agora - 40 * 3600)}, f)
+        self.assertEqual(len(self.m.verificar()), 2)
 
     def test_lista_de_vmid_com_espacos_e_job_desligado(self):
         self.jobs = [{"vmid": "200, 201", "storage": "local"}, {"enabled": 0, "vmid": "202"}]

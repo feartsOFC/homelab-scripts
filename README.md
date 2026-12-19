@@ -24,7 +24,7 @@ chama e como testar (`--teste`).
 | `homelab-boot-discord.py` | no boot (`homelab-boot-discord.service`) | o servidor ligou: quanto tempo ficou fora e se o desligamento foi normal ou inesperado (queda de luz, travamento) |
 | `homelab-trava-discord.py` | serviço contínuo (`homelab-trava-discord.service`) | o host travou e voltou **sem** reiniciar: grava um byte com fsync a cada 20 s e mede lacunas no próprio laço; fica preso na RAM (`mlockall`) para não travar junto |
 | `homelab-containers-discord.py` | cron, 5 min | container Docker de qualquer CT ficou unhealthy, parou, entrou em loop ou foi reiniciado (e quando volta) |
-| `homelab-backup-discord.py` | cron, diário | guest sem backup com menos de 26 h: pega o caso que o Proxmox não avisa, quando o job nem rodou |
+| `homelab-backup-discord.py` | cron, diário | guest sem backup com menos de 26 h: pega o caso que o Proxmox não avisa, quando o job nem rodou. Conta também os backups que estão só no PC (`backups-no-pc.json`, gravado pela cópia) |
 | `homelab-temp-discord.py` | cron, 10 min | temperatura da CPU/discos e ventoinha parada |
 | `homelab-ytdlp-discord.py` | cron, diário | saiu yt-dlp novo e a imagem do bot de música ainda usa o antigo (o Diun não enxerga isso) |
 | `homelab-busca-dublado.py` | cron, 2x/dia | pede ao Radarr uma busca dos filmes que chegaram há até 45 dias sem áudio em português; o perfil do Radarr troca o arquivo quando aparece o dublado. `--ver` só lista |
@@ -37,7 +37,7 @@ chama e como testar (`--teste`).
 | Script | O que faz |
 |---|---|
 | `homelab-vzdump-hook.sh` | hook do vzdump (`script:` no `/etc/vzdump.conf`): no fim do job agendado dispara a cópia em segundo plano |
-| `homelab-copia-windows.py` | acorda o PC (Wake-on-LAN), copia os `.tar.zst` novos para um compartilhamento SMB, confere tamanho, mantém 7 diários + 4 semanais, desliga o PC se foi ele que ligou e avisa no Discord |
+| `homelab-copia-windows.py` | acorda o PC (Wake-on-LAN), copia os `.tar.zst` novos para um compartilhamento SMB, confere tamanho, mantém 7 diários + 4 semanais, apaga do host os backups que já estão no PC com o mesmo tamanho (os protegidos ficam; `APAGAR_LOCAL`), desliga o PC se foi ele que ligou e avisa no Discord |
 | `homelab-teste-restauracao.sh` | **todo mês** (`cron/homelab-teste-restauracao`, dia 15 às 14h) restaura o backup mais recente de um CT **a partir da cópia no PC** como um CT temporário sem rede, confere que sobe, apaga só o temporário e avisa. Um CT por mês (tabela `ROTACAO`); aceita o CT como argumento para testar na mão |
 | `homelab_comum.py` | módulo comum: log, envio ao Discord, comandos dentro dos CTs com `lxc-attach` (o `pct exec` gasta ~0,8 s de CPU por chamada só para carregar), lista de CTs ligados e execução em paralelo |
 | `homelab_modo_copia.py` | módulo usado pelas cópias longas que leem do HD: pausa os torrents e limita a leitura (`io.max`) durante a cópia, para o resto do servidor não engasgar |

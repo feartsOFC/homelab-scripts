@@ -17,6 +17,7 @@ from homelab_comum import discord, gravar_json, log  # noqa: E402
 VAR = "DISCORD_PROXMOX_BACKUP"
 STATE = "/var/lib/homelab-avisos/backup.json"
 LIMITE_H = 26
+NO_PC = "/var/lib/homelab-avisos/backups-no-pc.json"  # gravado pelo homelab-copia-windows.py
 
 
 def enviar(texto):
@@ -51,6 +52,12 @@ def verificar():
         for b in pvesh(f"/nodes/{node}/storage/{storage}/content", "--content", "backup"):
             v = str(b.get("vmid"))
             ultimo[v] = max(ultimo.get(v, 0), b.get("ctime", 0))
+    # desde 14/12/2026 os backups ficam só no PC: a cópia apaga os do host e deixa aqui o mais novo de cada guest no PC
+    try:
+        for v, t in json.load(open(NO_PC)).items():
+            ultimo[v] = max(ultimo.get(v, 0), int(t))
+    except (OSError, ValueError):
+        pass
 
     agora, problemas = time.time(), []
     for vmid in sorted(esperado, key=int):

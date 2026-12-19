@@ -45,6 +45,7 @@ class Base(Seguro):
         self.addCleanup(self.tmp.cleanup)
         self.m.MNT = os.path.join(self.tmp.name, "mnt")
         self.m.LOCAL = os.path.join(self.tmp.name, "local")
+        self.m.NO_PC = os.path.join(self.tmp.name, "backups-no-pc.json")
         os.makedirs(self.m.MNT)
         os.makedirs(self.m.LOCAL)
         self.m.modo_copia = mock.Mock(name="modo_copia")
@@ -131,6 +132,64 @@ class TestCopiarDumps(Base):
         criar(destino, os.path.basename(origem), b"a" * 10)  # cópia truncada de ontem
         self.assertEqual(self.m.copiar_dumps({"200"}), (1, 1000))
         self.assertEqual(os.path.getsize(os.path.join(destino, os.path.basename(origem))), 1000)
+
+
+class TestSoNoPc(Base):
+    """14/12/2026: depois da cópia, os backups saem do host e ficam só no PC."""
+
+    def setUp(self):
+        super().setUp()
+        self.destino = os.path.join(self.m.MNT, "dump")
+        os.makedirs(self.destino)
+        p = mock.patch("os.path.ismount", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.quando = datetime.datetime(2026, 12, 14, 2, 30)
+
+    def local_e_pc(self, guest, conteudo=b"a" * 100, no_pc=None):
+        nome = dump(guest, self.quando)
+        criar(self.m.LOCAL, nome, conteudo)
+        criar(self.m.LOCAL, nome + ".notes", b"nota")
+        criar(self.destino, nome, conteudo if no_pc is None else no_pc)
+        criar(self.destino, nome + ".notes", b"nota")
+        return nome
+
+    def test_apaga_do_host_so_o_que_esta_no_pc_com_o_mesmo_tamanho(self):
+        ok = self.local_e_pc(200)
+        truncado = self.local_e_pc(201, no_pc=b"a" * 10)          # cópia incompleta: fica no host
+        fora = criar(self.m.LOCAL, dump(103, self.quando), b"c")  # fora do job: fica
+        protegido = self.local_e_pc(202)
+        criar(self.m.LOCAL, protegido + ".protected", b"")         # protegido: fica
+        self.assertEqual(self.m.apagar_locais({"200", "201", "202"}), (1, 100))
+        self.assertFalse(os.path.exists(os.path.join(self.m.LOCAL, ok)))
+        self.assertFalse(os.path.exists(os.path.join(self.m.LOCAL, ok + ".notes")))
+        for f in (truncado, protegido):
+            self.assertTrue(os.path.exists(os.path.join(self.m.LOCAL, f)))
+        self.assertTrue(os.path.exists(fora))
+        self.assertTrue(os.path.exists(os.path.join(self.destino, ok)))  # no PC continua
+
+    def test_irmao_faltando_no_pc_nao_apaga(self):
+        nome = self.local_e_pc(200)
+        os.remove(os.path.join(self.destino, nome + ".notes"))
+        self.assertEqual(self.m.apagar_locais({"200"}), (0, 0))
+        self.assertTrue(os.path.exists(os.path.join(self.m.LOCAL, nome)))
+
+    def test_sem_o_pc_montado_nao_apaga_nada(self):
+        nome = self.local_e_pc(200)
+        with mock.patch("os.path.ismount", return_value=False):
+            self.assertEqual(self.m.apagar_locais({"200"}), (0, 0))
+        self.assertTrue(os.path.exists(os.path.join(self.m.LOCAL, nome)))
+
+    def test_registra_o_mais_novo_de_cada_guest_no_pc(self):
+        criar(self.destino, dump(200, self.quando))
+        criar(self.destino, dump(200, self.quando - datetime.timedelta(days=1)))
+        criar(self.destino, dump(212, self.quando - datetime.timedelta(days=2), "qemu"))
+        criar(self.destino, "lixo.parcial")
+        self.m.registrar_no_pc()
+        import json
+        dado = json.load(open(self.m.NO_PC))
+        self.assertEqual(dado, {"200": int(time.mktime(self.quando.timetuple())),
+                                "212": int(time.mktime((self.quando - datetime.timedelta(days=2)).timetuple()))})
 
 
 class TestCopiar(Base):

@@ -2,6 +2,17 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.12.0] — 19/12/2026
+
+### Mudou
+- **`homelab-copia-windows.py`: os backups ficam só no PC.** Depois de copiar, a cópia apaga do host cada backup dos
+  guests do job que já está no PC com o mesmo tamanho (o arquivo e os `.notes`/`.log` dele). Os backups marcados como
+  protegidos nunca são apagados, e se a cópia falhar nada é apagado. A mensagem no Discord passa a dizer quantos saíram
+  do host. Para voltar ao comportamento antigo: `APAGAR_LOCAL = False`.
+- A cópia grava em `/var/lib/homelab-avisos/backups-no-pc.json` o backup mais novo de cada guest que está no PC.
+- **`homelab-backup-discord.py`** (checagem das 09h) conta também os backups desse arquivo, para não acusar "backup
+  atrasado" quando o backup só existe no PC.
+
 ## [1.11.0] — 18/12/2026
 
 ### Novo
