@@ -1,0 +1,6 @@
+# Lembrete de login nos trackers privados (18/12/2026, projeto trackers BR): conta sem login some em ~90 dias.
+# Aviso aos 60 dias e urgente aos 80 (repete a cada 2 dias) em DISCORD_NOVIDADES. Só conta os dias: o login é
+# registrado à mão com `homelab-lembrete-login.py entrei <id>`. Sem conta acompanhada, não faz nada.
+# Log: /var/log/homelab-avisos.log. Para desligar: apagar este arquivo.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+23 10 * * * root /usr/local/bin/homelab-lembrete-login.py >/dev/null 2>>/var/log/homelab-avisos.log

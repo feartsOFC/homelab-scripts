@@ -2,6 +2,17 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.11.0] — 18/12/2026
+
+### Novo
+- **`homelab-lembrete-login.py`: lembrete de login nos trackers privados.** Nos trackers brasileiros a conta fica
+  inativa ou é apagada depois de ~90 dias sem login (no Amigos Share, sem volta). Todo dia às 10h23
+  (`cron/homelab-lembrete-login`) o script conta os dias desde o último login registrado de cada conta e avisa no canal
+  de novidades aos **60 dias** e, com "URGENTE", aos **80** (repetindo a cada 2 dias até o login). Ele não entra nos
+  sites nem guarda senha: o login é registrado à mão com `homelab-lembrete-login.py entrei <id>`, e uma conta nova
+  entra com `conta <id>` (ids `cbr`, `sam`, `bj`, `asc`, `bt`). `--ver` mostra quantos dias faltam. Sem conta
+  acompanhada, não faz nada.
+
 ## [1.10.0] — 18/12/2026
 
 ### Novo
