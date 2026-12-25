@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.13.0] — 25/12/2026
+
+### Mudou
+- **`homelab-seed-privados.py` protege todo torrent privado**, em qualquer categoria ou sem categoria. Antes só valia para
+  as do Radarr/Sonarr, e um torrent adicionado à mão parava de semear ao terminar (hit and run). Ao bater a meta, o
+  torrent adicionado à mão fica parado no qBittorrent; nada é apagado.
+
 ## [1.12.0] — 19/12/2026
 
 ### Mudou

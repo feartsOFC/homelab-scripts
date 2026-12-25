@@ -1,5 +1,9 @@
 """homelab-seed-privados.py: torrent de tracker privado semeia até a meta (15/12/2026)."""
+import contextlib
+import io
+import json
 import unittest
+from unittest import mock
 
 from tests.apoio import Seguro, carregar
 
@@ -56,8 +60,21 @@ class Regra(Seguro):
         self.assertNotIn("__ACOES__", cod)
 
     def test_marcadores_dos_codigos(self):
-        self.assertIn("__CATEGORIAS__", self.m.CODIGO_LISTAR)
         self.assertIn("__ACOES__", self.m.CODIGO_APLICAR)
+
+    def test_lista_privado_de_qualquer_categoria(self):
+        # 25/12/2026: torrent adicionado à mão (sem categoria) ficava sem proteção e parava ao terminar
+        lista = [{"hash": "a", "category": "", "private": True}, {"hash": "b", "category": "radarr", "private": True},
+                 {"hash": "c", "category": "outra", "private": None, "has_metadata": True},
+                 {"hash": "d", "category": "", "private": False}]
+
+        def abrir(url, timeout=None):
+            return io.BytesIO(json.dumps({"is_private": True} if "properties" in url else lista).encode())
+        saida = io.StringIO()
+        with mock.patch("urllib.request.urlopen", abrir), contextlib.redirect_stdout(saida):
+            exec(compile(self.m.CODIGO_LISTAR, "ct", "exec"), {})
+        self.assertEqual({x["hash"]: x["privado"] for x in json.loads(saida.getvalue())},
+                         {"a": True, "b": True, "c": True, "d": False})
 
 
 if __name__ == "__main__":

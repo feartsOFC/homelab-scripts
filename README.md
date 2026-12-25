@@ -28,7 +28,7 @@ chama e como testar (`--teste`).
 | `homelab-temp-discord.py` | cron, 10 min | temperatura da CPU/discos e ventoinha parada |
 | `homelab-ytdlp-discord.py` | cron, diário | saiu yt-dlp novo e a imagem do bot de música ainda usa o antigo (o Diun não enxerga isso) |
 | `homelab-busca-dublado.py` | cron, 2x/dia | pede ao Radarr uma busca dos filmes que chegaram há até 45 dias sem áudio em português; o perfil do Radarr troca o arquivo quando aparece o dublado. `--ver` só lista |
-| `homelab-seed-privados.py` | cron, a cada 2 min | torrent de tracker **privado** do Radarr/Sonarr semeia até proporção 1,1 e 7 dias antes de poder ser apagado (o qBit da casa não semeia os públicos). `--ver` mostra o que faria |
+| `homelab-seed-privados.py` | cron, a cada 2 min | torrent de tracker **privado**, em qualquer categoria, semeia até proporção 1,1 e 7 dias antes de poder ser apagado (o qBit da casa não semeia os públicos). `--ver` mostra o que faria |
 | `homelab-vigia-cadastros.py` | cron, 4x/dia | lê as páginas públicas de cadastro de trackers e avisa no Discord quando o texto de "fechado" some (possível abertura). Nunca se inscreve. `--ver` mostra o estado |
 | `homelab-lembrete-login.py` | cron, 1x/dia | conta os dias sem login em cada tracker privado e avisa no Discord aos 60 e aos 80 dias (a conta some com ~90). O login é registrado à mão: `entrei <id>`. `--ver` lista |
 

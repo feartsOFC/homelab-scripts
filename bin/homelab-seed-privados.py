@@ -6,11 +6,11 @@ upload na fila, ou seja, o torrent para no instante em que termina e o Radarr/So
 (o arquivo na biblioteca fica: a importação é por hardlink). Num tracker privado isso é "hit and run" e dá ban.
 
 Para todo torrent PRIVADO (flag do próprio .torrent, então vale para qualquer tracker privado novo, sem lista de
-domínios) das categorias do Radarr/Sonarr:
+domínios), em qualquer categoria ou sem categoria (desde 25/12/2026; antes só as do Radarr/Sonarr):
   - baixando: limites próprios sem fim (-1), para a regra global de proporção 0 não parar o torrent ao terminar;
   - completo e abaixo da meta: limites sem fim + "forçar início" (passa por cima da fila, que não tem vaga de upload);
   - meta batida (proporção >= META_PROPORCAO E semeando há >= META_DIAS): tira o "forçar" e põe limite 0, o qBit
-    para o torrent e o Radarr/Sonarr o remove como sempre.
+    para o torrent e o Radarr/Sonarr o remove como sempre. O que foi adicionado à mão fica parado no qBit.
 Etiqueta "privado" em todos e "privado-ok" quando a meta foi batida. Só age quando algo está diferente do desejado.
 
 Uso: homelab-seed-privados.py [--ver]   (--ver mostra o que faria, sem mudar nada)
@@ -25,7 +25,6 @@ from homelab_comum import log, no_ct_json  # noqa: E402
 
 CT = 206
 PREFIXO = "seed-privados"
-CATEGORIAS = ("radarr", "sonarr")
 META_PROPORCAO = 1.1      # margem acima de 1,0
 META_DIAS = 7             # regras de hit and run costumam pedir de 72 h a 7 dias de seed
 SEM_FIM = -1
@@ -39,13 +38,11 @@ def post(c, **dado):
     urllib.request.urlopen(urllib.request.Request(Q + c, data=urllib.parse.urlencode(dado).encode()), timeout=30).read()
 """
 
-# Lista os torrents do Radarr/Sonarr com o que a regra precisa. `private` vem None antes dos metadados; aí
+# Lista todos os torrents com o que a regra precisa. `private` vem None antes dos metadados; aí
 # pergunta às propriedades.
 CODIGO_LISTAR = CODIGO_BASE + r"""
 saida = []
 for t in get("torrents/info"):
-    if t.get("category") not in json.loads(__CATEGORIAS__):
-        continue
     privado = t.get("private")
     if privado is None and t.get("has_metadata"):
         privado = get("torrents/properties?hash=" + t["hash"]).get("is_private")
@@ -106,14 +103,14 @@ def main():
     ap.add_argument("--ver", action="store_true", help="mostra o que faria, sem mudar nada")
     a = ap.parse_args()
 
-    torrents = no_ct_json(CT, CODIGO_LISTAR.replace("__CATEGORIAS__", repr(json.dumps(list(CATEGORIAS)))), timeout=90)
+    torrents = no_ct_json(CT, CODIGO_LISTAR, timeout=90)
     if torrents is None:
         log(f"qBittorrent do CT{CT} não respondeu", PREFIXO)
         return 1
     acoes = [x for x in (acao(t) for t in torrents) if x]
     if a.ver:
         privados = [t for t in torrents if t["privado"]]
-        print(f"{len(torrents)} torrent(s) do Radarr/Sonarr, {len(privados)} privado(s)")
+        print(f"{len(torrents)} torrent(s), {len(privados)} privado(s)")
         for t in privados:
             print(f"  {'META OK' if meta_batida(t) else 'semeando'}  proporção {t['ratio']:.2f}  "
                   f"{t['seeding_time'] / 86400:.1f} d  {t['name'][:70]}")
