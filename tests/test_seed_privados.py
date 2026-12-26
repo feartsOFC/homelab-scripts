@@ -77,5 +77,58 @@ class Regra(Seguro):
                          {"a": True, "b": True, "c": True, "d": False})
 
 
+class ModoCopia(Seguro):
+    """26/12/2026: o backup pausou os torrents às 03:35 e o script religou os completos às 03:37, com a cópia rodando."""
+
+    def setUp(self):
+        self.m = carregar("homelab-seed-privados.py")
+        self.travado = False
+        self.enviado = []
+
+    def rodar(self, torrents, copiando, ver=False):
+        @contextlib.contextmanager
+        def travar():
+            self.travado = True
+            yield
+            self.travado = False
+
+        def no_ct_json(ct, codigo, timeout=None):
+            if codigo == self.m.CODIGO_LISTAR:
+                return torrents
+            self.assertTrue(self.travado, "aplicou sem a trava do modo cópia")
+            self.enviado.append(codigo)
+            return {"ok": 1}
+        saida = io.StringIO()
+        with mock.patch.object(self.m, "no_ct_json", no_ct_json), \
+                mock.patch.object(self.m, "codigo_aplicar", lambda acoes: acoes), \
+                mock.patch.object(self.m.modo_copia, "_travar", travar), \
+                mock.patch.object(self.m.modo_copia, "ativo", lambda: copiando), \
+                mock.patch("sys.argv", ["x"] + (["--ver"] if ver else [])), contextlib.redirect_stdout(saida):
+            self.assertEqual(self.m.main(), 0)
+        return saida.getvalue()
+
+    def test_na_copia_nao_religa(self):
+        self.rodar([t(lim=(-1, -1, -1), tags="privado")], copiando=True)
+        self.assertEqual(self.enviado, [])
+
+    def test_na_copia_meta_batida_tambem_nao_religa(self):
+        self.rodar([t(ratio=2, dias=9, forcar=True, lim=(-1, -1, -1), tags="privado")], copiando=True)
+        self.assertEqual(self.enviado, [[{"limites": (0, -1, -1), "etiquetas": ["privado-ok"], "hash": "abc", "nome": "x"}]])
+
+    def test_na_copia_torrent_novo_ainda_ganha_limites(self):
+        self.rodar([t()], copiando=True)
+        self.assertEqual(self.enviado, [[{"limites": (-1, -1, -1), "etiquetas": ["privado"], "hash": "abc", "nome": "x"}]])
+
+    def test_fim_da_copia_volta_a_forcar(self):
+        self.rodar([t(lim=(-1, -1, -1), tags="privado")], copiando=False)
+        self.assertEqual(self.enviado, [[{"forcar": True, "hash": "abc", "nome": "x"}]])
+
+    def test_ver_mostra_a_espera_e_nao_aplica(self):
+        saida = self.rodar([t(lim=(-1, -1, -1), tags="privado")], copiando=True, ver=True)
+        self.assertIn("modo cópia ligado", saida)
+        self.assertNotIn("faria", saida)
+        self.assertEqual(self.enviado, [])
+
+
 if __name__ == "__main__":
     unittest.main()

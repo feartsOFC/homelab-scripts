@@ -11,6 +11,8 @@ domínios), em qualquer categoria ou sem categoria (desde 25/12/2026; antes só 
   - completo e abaixo da meta: limites sem fim + "forçar início" (passa por cima da fila, que não tem vaga de upload);
   - meta batida (proporção >= META_PROPORCAO E semeando há >= META_DIAS): tira o "forçar" e põe limite 0, o qBit
     para o torrent e o Radarr/Sonarr o remove como sempre. O que foi adicionado à mão fica parado no qBit.
+Durante uma cópia grande para um PC (modo cópia, homelab_modo_copia) os torrents estão pausados para poupar o HD: aí o
+script só ajusta limites e etiquetas e deixa o "forçar início" para a rodada seguinte ao fim da cópia (26/12/2026).
 Etiqueta "privado" em todos e "privado-ok" quando a meta foi batida. Só age quando algo está diferente do desejado.
 
 Uso: homelab-seed-privados.py [--ver]   (--ver mostra o que faria, sem mudar nada)
@@ -21,6 +23,7 @@ import json
 import sys
 
 sys.path.insert(0, "/usr/local/bin")
+import homelab_modo_copia as modo_copia  # noqa: E402
 from homelab_comum import log, no_ct_json  # noqa: E402
 
 CT = 206
@@ -98,6 +101,12 @@ def acao(t, proporcao=META_PROPORCAO, dias=META_DIAS):
     return dict(a, hash=t["hash"], nome=t.get("name", "")) if a else None
 
 
+def sem_religar(acoes):
+    """As mesmas ações sem o "forçar início". No qBit o setForceStart religa o torrent pausado, tanto com true quanto
+    com false. Os limites continuam: sem eles, um privado que terminasse na cópia cairia na regra global de proporção 0."""
+    return [x for x in ({k: v for k, v in a.items() if k != "forcar"} for a in acoes) if set(x) - {"hash", "nome"}]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ver", action="store_true", help="mostra o que faria, sem mudar nada")
@@ -109,6 +118,9 @@ def main():
         return 1
     acoes = [x for x in (acao(t) for t in torrents) if x]
     if a.ver:
+        if modo_copia.ativo():
+            print("modo cópia ligado: não força início até a cópia terminar")
+            acoes = sem_religar(acoes)
         privados = [t for t in torrents if t["privado"]]
         print(f"{len(torrents)} torrent(s), {len(privados)} privado(s)")
         for t in privados:
@@ -119,7 +131,13 @@ def main():
         return 0
     if not acoes:
         return 0
-    r = no_ct_json(CT, codigo_aplicar(acoes), timeout=90)
+    # com a trava do modo cópia: uma cópia que comece agora espera e pausa os torrents depois do que for forçado aqui
+    with modo_copia._travar():
+        if modo_copia.ativo():
+            acoes = sem_religar(acoes)
+            if not acoes:
+                return 0
+        r = no_ct_json(CT, codigo_aplicar(acoes), timeout=90)
     if not r:
         log(f"falha ao aplicar {len(acoes)} ajuste(s) no qBittorrent", PREFIXO)
         return 1

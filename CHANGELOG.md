@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.13.1] — 26/12/2026
+
+### Corrigido
+- **`homelab-seed-privados.py` respeita a pausa das cópias para o PC.** O modo cópia pausava os torrents e, até 2 minutos
+  depois, o script religava os privados completos com a cópia ainda rodando. Agora, durante a cópia, ele só ajusta
+  limites e etiquetas; o "forçar início" volta na rodada seguinte ao fim da cópia.
+
 ## [1.13.0] — 25/12/2026
 
 ### Mudou
