@@ -43,6 +43,15 @@ class Checar(Seguro):
         self.assertEqual(self.m.checar(est, D0)[0], [])
         self.assertEqual(len(self.m.checar(est, D0 + dt.timedelta(days=60))[0]), 1)
 
+    def test_contas_de_fora_do_brasil(self):
+        for tid, nome in (("ita", "ItaTorrents"), ("data", "DataScene"), ("dread", "DreadVault")):
+            with self.subTest(tid=tid):
+                self.assertEqual(self.m.checar({tid: conta(59)}, D0)[0], [])
+                msgs, _ = self.m.checar({tid: conta(80)}, D0)
+                self.assertIn("URGENTE", msgs[0])
+                self.assertIn(nome, msgs[0])
+                self.assertIn(f"entrei {tid}", msgs[0])
+
     def test_id_desconhecido_ignorado(self):
         self.assertEqual(self.m.checar({"xyz": conta(100)}, D0)[0], [])
 

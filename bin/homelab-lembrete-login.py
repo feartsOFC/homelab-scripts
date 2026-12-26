@@ -13,7 +13,8 @@ Uso:
   homelab-lembrete-login.py conta <id> [AAAA-MM-DD]   passa a acompanhar uma conta nova (data = hoje se omitida)
   homelab-lembrete-login.py entrei <id> [AAAA-MM-DD]  registra que entrou no site
   homelab-lembrete-login.py remover <id>          para de acompanhar
-ids conhecidos: cbr, sam, bj, asc, bt (ver TRACKERS). Desde 18/12/2026 (projeto trackers BR, pedido do usuário).
+ids conhecidos: cbr, sam, bj, asc, bt e, desde 26/12/2026, ita, data, dread (ver TRACKERS).
+Desde 18/12/2026 (projeto trackers BR, pedido do usuário).
 """
 import argparse
 import datetime as dt
@@ -38,6 +39,9 @@ TRACKERS = {
     "bj": ("BJ-Share", "https://bj-share.info/", 90, "também pede 3 downloads no período; entrar do IP de casa, sem VPN"),
     "asc": ("Amigos Share", "https://amigos-share.club/", 90, "a conta é APAGADA, sem volta"),
     "bt": ("BrasilTracker", "https://brasiltracker.org/", 90, "prazo não confirmado (90 por segurança)"),
+    "ita": ("ItaTorrents", "https://itatorrents.xyz/", 90, "prazo não confirmado (90 por segurança)"),
+    "data": ("DataScene", "https://datascene.xyz/", 90, "prazo não confirmado (90 por segurança)"),
+    "dread": ("DreadVault", "https://dreadvault.org/", 90, "pede alguma atividade nos primeiros 90 dias, não só o login"),
 }
 
 

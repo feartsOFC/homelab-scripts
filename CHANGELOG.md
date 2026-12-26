@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.14.0] — 26/12/2026
+
+### Novo
+- **`homelab-lembrete-login.py` acompanha também ItaTorrents, DataScene e DreadVault** (ids `ita`, `data` e `dread`),
+  com os mesmos avisos aos 60 e aos 80 dias. O prazo de 90 dias é por segurança nos dois primeiros; o DreadVault pede
+  alguma atividade nos primeiros 90 dias.
+
 ## [1.13.1] — 26/12/2026
 
 ### Corrigido
