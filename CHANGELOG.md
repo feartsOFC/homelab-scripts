@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.14.1] — 26/12/2026
+
+### Corrigido
+- **`homelab-lembrete-login.py`: o DataScene apaga a conta com 40 dias de inatividade, não 90.** O aviso sairia depois do
+  prazo. Agora cada conta avisa conforme o próprio prazo: com 2/3 dele e, com "URGENTE", com 8/9 (60 e 80 dias para 90; 26
+  e 35 para 40).
+
 ## [1.14.0] — 26/12/2026
 
 ### Novo

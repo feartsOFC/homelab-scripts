@@ -3,8 +3,8 @@
 
 O homelab não tem como saber quando o usuário entrou no site (o Prowlarr usa chave de API ou cookie, e não se sabe se
 isso conta como atividade). Por isso o usuário registra o login à mão, e o script só conta os dias:
-  - aos DIAS_AVISO (60) dias: lembrete no Discord;
-  - aos DIAS_URGENTE (80) dias: aviso urgente; daí em diante, de novo a cada 2 dias até o login ser registrado.
+  - com 2/3 do prazo da conta (60 dias de 90, 26 de 40): lembrete no Discord;
+  - com 8/9 do prazo (80 dias de 90, 35 de 40): aviso urgente; daí em diante, de novo a cada 2 dias até o login ser registrado.
 Nunca entra nos sites, nunca guarda senha.
 
 Uso:
@@ -28,8 +28,6 @@ PREFIXO = "lembrete-login"
 STATE = "/var/lib/homelab-avisos/lembrete-login.json"
 CANAL = "DISCORD_NOVIDADES"
 USUARIO = "Lembrete de login"
-DIAS_AVISO = 60
-DIAS_URGENTE = 80
 REPETIR_URGENTE = 2
 
 # id: (nome, site, prazo em dias, observação). Prazos das definições do Prowlarr/Jackett e regras públicas (18/12/2026).
@@ -40,7 +38,7 @@ TRACKERS = {
     "asc": ("Amigos Share", "https://amigos-share.club/", 90, "a conta é APAGADA, sem volta"),
     "bt": ("BrasilTracker", "https://brasiltracker.org/", 90, "prazo não confirmado (90 por segurança)"),
     "ita": ("ItaTorrents", "https://itatorrents.xyz/", 90, "prazo não confirmado (90 por segurança)"),
-    "data": ("DataScene", "https://datascene.xyz/", 90, "prazo não confirmado (90 por segurança)"),
+    "data": ("DataScene", "https://datascene.xyz/", 40, "a conta é APAGADA após 40 dias de inatividade"),
     "dread": ("DreadVault", "https://dreadvault.org/", 90, "pede alguma atividade nos primeiros 90 dias, não só o login"),
 }
 
@@ -61,11 +59,17 @@ def ler():
         return {}
 
 
+def limites(prazo):
+    """(dias do aviso, dias do urgente): 90 → 60 e 80; 40 → 26 e 35."""
+    return prazo * 2 // 3, prazo * 8 // 9
+
+
 def situacao(tid, conta, dia):
     """(dias sem login, dias que faltam, nível: None | 'aviso' | 'urgente')."""
     prazo = TRACKERS[tid][2]
     sem = (dia - dt.date.fromisoformat(conta["ultimo_login"])).days
-    nivel = "urgente" if sem >= DIAS_URGENTE else "aviso" if sem >= DIAS_AVISO else None
+    aviso, urgente = limites(prazo)
+    nivel = "urgente" if sem >= urgente else "aviso" if sem >= aviso else None
     return sem, prazo - sem, nivel
 
 
@@ -129,7 +133,7 @@ def main(argv=None):
             estado.setdefault(a.id, {})["ultimo_login"] = d.isoformat()
             estado[a.id].pop("avisado", None)
             limite = d + dt.timedelta(days=TRACKERS[a.id][2])
-            print(f"{TRACKERS[a.id][0]}: login em {d:%d/%m/%Y}; próximo lembrete em {d + dt.timedelta(days=DIAS_AVISO):%d/%m}, "
+            print(f"{TRACKERS[a.id][0]}: login em {d:%d/%m/%Y}; próximo lembrete em {d + dt.timedelta(days=limites(TRACKERS[a.id][2])[0]):%d/%m}, "
                   f"prazo {limite:%d/%m/%Y}")
         gravar_json(STATE, estado, indent=1)
         log(f"{a.acao} {a.id} {a.data or 'hoje'}", PREFIXO)
