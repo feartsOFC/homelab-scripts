@@ -2,6 +2,12 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.15.0] — 29/12/2026
+
+### Novo
+- **`homelab-lembrete-login.py` acompanha também o SAPIbr** (id `sapi`), que suspende a conta com 30 dias sem entrar no
+  site, mesmo com torrents em seed. Aviso com 20 dias e urgente com 26.
+
 ## [1.14.1] — 26/12/2026
 
 ### Corrigido

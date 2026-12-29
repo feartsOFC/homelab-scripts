@@ -60,6 +60,14 @@ class Checar(Seguro):
         self.assertNotIn("URGENTE", msgs[0])
         self.assertIn("URGENTE", self.m.checar({"data": conta(35)}, D0)[0][0])
 
+    def test_prazo_de_30_dias_do_sapibr(self):
+        self.assertEqual(self.m.limites(30), (20, 26))
+        self.assertEqual(self.m.checar({"sapi": conta(19)}, D0)[0], [])
+        msgs, _ = self.m.checar({"sapi": conta(20)}, D0)
+        self.assertIn("faltam **10**", msgs[0])
+        self.assertNotIn("URGENTE", msgs[0])
+        self.assertIn("URGENTE", self.m.checar({"sapi": conta(26)}, D0)[0][0])
+
     def test_id_desconhecido_ignorado(self):
         self.assertEqual(self.m.checar({"xyz": conta(100)}, D0)[0], [])
 
