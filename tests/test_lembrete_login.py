@@ -44,7 +44,7 @@ class Checar(Seguro):
         self.assertEqual(len(self.m.checar(est, D0 + dt.timedelta(days=60))[0]), 1)
 
     def test_contas_de_fora_do_brasil(self):
-        for tid, nome in (("ita", "ItaTorrents"), ("dread", "DreadVault")):
+        for tid, nome in (("ita", "ItaTorrents"), ("dread", "DreadVault"), ("dark", "DarkPeers")):
             with self.subTest(tid=tid):
                 self.assertEqual(self.m.checar({tid: conta(59)}, D0)[0], [])
                 msgs, _ = self.m.checar({tid: conta(80)}, D0)

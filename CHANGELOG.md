@@ -2,6 +2,12 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.16.0] — 29/12/2026
+
+### Novo
+- **`homelab-lembrete-login.py` acompanha também o DarkPeers** (id `dark`), com prazo de 90 dias. Semear adia a
+  desativação da conta, mas não zera a contagem: o login continua necessário.
+
 ## [1.15.0] — 29/12/2026
 
 ### Novo
