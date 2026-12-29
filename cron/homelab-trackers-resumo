@@ -1,0 +1,6 @@
+# Resumo dos trackers privados (29/12/2026, pedido do usuário): o que vale semear agora e o saldo das contas, em DISCORD_TRACKERS.
+# Só lê as APIs: não baixa nada, não gasta bônus. 09h37 e 18h12 (na sexta, logo depois de abrir a Sexta Free do SAPIbr).
+# Log: /var/log/homelab-avisos.log. Para desligar: apagar este arquivo.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+37 9 * * * root flock -n /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-resumo.py >/dev/null 2>>/var/log/homelab-avisos.log
+12 18 * * * root flock -n /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-resumo.py >/dev/null 2>>/var/log/homelab-avisos.log

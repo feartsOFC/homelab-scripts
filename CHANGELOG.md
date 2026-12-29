@@ -2,6 +2,16 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.17.0] — 29/12/2026
+
+### Novo
+- **`homelab-trackers-resumo.py`: resumo dos trackers privados no Discord, às 9h37 e às 18h12.** Mostra até 3 torrents
+  freeleech por site que valem semear (primeiro os que têm gente baixando) e o saldo de cada conta, com a diferença desde o
+  último resumo e alerta de hit and run. Deixa de fora o que já está no qBittorrent, o que não cabe no disco e o que tem
+  arquivo que o qBittorrent ignora (`.exe`), que ficaria incompleto. O mesmo torrent só volta em 7 dias, ou se a procura
+  dobrar. Só lê: não baixa nada e não gasta bônus. Precisa de `DISCORD_TRACKERS` e das chaves em
+  `/root/credenciais-trackers.txt`.
+
 ## [1.16.0] — 29/12/2026
 
 ### Novo
