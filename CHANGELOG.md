@@ -2,6 +2,18 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.17.1] — 30/12/2026
+
+### Corrigido
+- **`ferramentas/checar-segredos.sh` deixava passar senhas escritas em outros formatos**: "Senha:" com maiúscula, em
+  negrito, entre crases, com símbolos (`@`, `!`, `#`) ou sem dois-pontos.
+- Não acusa mais a senha padrão de fábrica em anotações que dizem que ela já não vale, nem valores de exemplo de testes e
+  de documentação. Só o trecho é descontado: outro segredo na mesma linha continua barrado.
+
+### Mudou
+- As linhas suspeitas do histórico do git aparecem na tela (commit, arquivo e texto, com o valor escondido). Antes saía só
+  a quantidade.
+
 ## [1.17.0] — 29/12/2026
 
 ### Novo

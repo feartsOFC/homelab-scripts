@@ -59,6 +59,44 @@ class TestChecarSegredos(unittest.TestCase):
             with self.subTest(texto=texto):
                 self.assertPega(texto)
 
+    def test_pega_formatos_da_documentacao(self):
+        # 26/12/2026: maiúscula, negrito, crases, símbolo no valor e sem dois-pontos passavam sem alerta
+        for texto in ("Senha" + ": `ab1c`\n",
+                      "**Senha" + ":** Cavalo!Bateria9\n",
+                      "login ana, senha" + " `x9k2` no painel\n",
+                      "a senha" + " é `x9k2`\n",
+                      "TOKEN" + "=abcdef1234567890\n",
+                      "senha" + ": P@ssw0rd!2026\n"):
+            with self.subTest(texto=texto):
+                self.assertPega(texto)
+
+    def test_valor_com_simbolo_ou_crase_sai_mascarado(self):
+        for valor in ("P@ssw0rd!2026", "`P@ssw0rd!2026`"):
+            with self.subTest(valor=valor):
+                self.assertNotIn("ssw0rd", self.assertPega("Senha" + f": {valor}\n"))
+
+    def test_valor_curto_longe_da_palavra_senha_sai_mascarado(self):
+        self.assertNotIn("x9k2", self.assertPega("senha" + " nova do painel: `x9k2`\n"))
+
+    def test_senha_padrao_que_ja_nao_vale_e_anotacao(self):
+        padrao = "admin/" + "admin"
+        self.assertLimpo(f"login novo ok e `{padrao}` recusado\n")
+        self.assertLimpo(f"`{padrao}` não vale mais\n")
+        # só o trecho é descontado: outro segredo na mesma linha continua barrado
+        self.assertPega(f"`{padrao}` não vale mais, senha" + " nova: `x9k2`\n")
+
+    def test_exemplos_e_caminhos_passam(self):
+        for texto in ('{"X-Token": "token-de-teste"}\n',
+                      "X-Wake-Token: SEU_TOKEN\n",
+                      "Senha: `/root/credenciais-x.txt`\n",
+                      "senhas e `.env` reais nunca entram aqui\\n",
+                      "WEBHOOK=https://discord.com/api/webhooks/... (chmod 600)\\n",
+                      "abre **sem senha**: `OpcaoDoPrograma=true`\n",
+                      'publicKeyToken="31bf3856ad364e35"\n'):
+            with self.subTest(texto=texto):
+                self.assertLimpo(texto)
+        self.assertPega('{"token' + '": "token-de-teste-x9K2p"}\n')  # parecido com exemplo não basta
+
     def test_valor_sai_mascarado(self):
         out = self.assertPega('password' + ' = "SuperSecreta123"\n')
         self.assertIn("<…>", out)
@@ -137,6 +175,8 @@ class TestChecarSegredos(unittest.TestCase):
         # 2 linhas: o "+URL = ..." do 1º commit e o "-URL = ..." do 2º (a remoção também mostra o valor)
         self.assertIn("HISTÓRICO GIT: 2 linha(s) suspeitas", out)
         self.assertNotIn("config.py:1:", out)  # a pasta em si está limpa
+        self.assertRegex(out, r"[0-9a-f]{7,} config\.py \| \+URL")  # diz o commit e o arquivo
+        self.assertNotIn("abcDEF_ghi", out)
 
     def test_historico_ignora_o_checador_e_o_sincronizar(self):
         # 15/12/2026: a exclusão apontava scripts/checar-segredos.sh, mas aqui ele fica em ferramentas/; com os padrões
