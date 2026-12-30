@@ -2,6 +2,12 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.18.0] — 30/12/2026
+
+### Novo
+- **`homelab-lembrete-login.py` acompanha também o Vultu** (id `vultu`). As regras do site não citam prazo de inatividade;
+  os 90 dias são por segurança.
+
 ## [1.17.1] — 30/12/2026
 
 ### Corrigido
