@@ -2,6 +2,14 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.19.0] — 30/12/2026
+
+### Novo
+- **`homelab-trackers-resumo.py` inclui o Vultu.** A lista de freeleech vem do Torznab do site (chave `vultu`) e o saldo, da
+  chave de estatísticas (`vultu_stats`), que só lê os números da conta; sem ela, sai só a lista. O token da API, que publica
+  em nome do dono, não é usado. Jogos ficam de fora, porque o feed não diz se há arquivo que o qBittorrent ignora (`.exe`).
+- O saldo mostra advertências ativas, nos sites que informam.
+
 ## [1.18.0] — 30/12/2026
 
 ### Novo

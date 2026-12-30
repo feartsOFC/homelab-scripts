@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resumo dos trackers privados no Discord: o que vale semear agora e o saldo de cada conta.
 
-Só lê: usa a API oficial (UNIT3D) de cada site, com no máximo 5 consultas por site, e nunca baixa, nunca gasta bônus e
+Só lê: usa a API oficial de cada site (UNIT3D; no Vultu, o Torznab), com no máximo 5 consultas por site, e nunca baixa, nunca gasta bônus e
 nunca entra no site (o login continua à mão, ver homelab-lembrete-login.py).
 
 O que entra na lista, por site (até POR_SITE):
@@ -13,6 +13,10 @@ O que entra na lista, por site (até POR_SITE):
     ficaria como download parcial) e conteúdo adulto.
   - no SAPIbr, durante a Sexta Free (sexta 18h até domingo), os pagos também entram, marcados.
 O mesmo torrent só volta depois de 7 dias, ou antes se a procura no mínimo dobrar.
+
+Vultu (30/12/2026): sistema próprio. `vultu` é a chave do feed (lista) e `vultu_stats` a de estatísticas (saldo; sem ela, só a
+lista). O token da API publica em nome do dono e não é usado aqui. O feed não diz os nomes dos arquivos: jogos ficam de fora,
+porque podem ter .exe.
 
 Chaves: /root/credenciais-trackers.txt (600), uma por linha: nome=chave. Site sem chave é pulado. Nunca aparecem no aviso
 nem no log. O link do aviso é o da página do torrent (o link de download leva a chave pessoal e nunca é usado).
@@ -29,6 +33,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 
 sys.path.insert(0, "/usr/local/bin")
 from homelab_comum import discord, em_paralelo, gravar_json, log, no_ct_json  # noqa: E402
@@ -53,7 +59,10 @@ SITES = {  # nome da chave: (nome, endereço)
     "dreadvault": ("DreadVault", "dreadvault.org"),
     "sapibr": ("SAPIbr", "sapibr.com"),
     "darkpeers": ("DarkPeers", "darkpeers.org"),
+    "vultu": ("Vultu", "vultu.org"),
 }
+VULTU_STATS = "vultu_stats"
+VULTU_PAGINAS = 3       # 100 por página, dos mais novos para os mais antigos
 BUSCAS = (
     {"sortField": "leechers", "sortDirection": "desc", "free[]": 100},
     {"sortField": "created_at", "sortDirection": "desc", "free[]": 100},
@@ -76,7 +85,7 @@ def ler_chaves(arq=CHAVES):
     with open(arq) as f:
         for linha in f:
             m = re.match(r"\s*(\w+)\s*[=:]\s*(\S+)", linha)
-            if m and m[1].lower() in SITES:
+            if m and m[1].lower() in (*SITES, VULTU_STATS):
                 chaves[m[1].lower()] = m[2].strip("\"'")
     return chaves
 
@@ -109,6 +118,67 @@ def coletar(site, chave):
         saida["erro"] = f"HTTP {e.code}"
     except Exception as e:
         saida["erro"] = type(e).__name__
+    return saida
+
+
+def vultu_torrents(xml):
+    """Itens do Torznab no mesmo formato dos atributos do UNIT3D. O link de download leva a chave e não é guardado."""
+    saida = {}
+    for item in ET.fromstring(xml).findall("./channel/item"):
+        attr, cats = {}, set()
+        for e in item:
+            if e.tag.endswith("}attr"):
+                if e.get("name") == "category":
+                    cats.add(e.get("value"))
+                attr[e.get("name")] = e.get("value")
+        m = re.search(r"/torrents/(\d+)$", item.findtext("comments") or "")
+        if not m or any(c.startswith("4") and len(c) == 4 for c in cats):
+            continue
+        try:
+            criado = parsedate_to_datetime(item.findtext("pubDate") or "").isoformat()
+        except (TypeError, ValueError):
+            criado = None
+        saida[m[1]] = {"name": item.findtext("title") or "", "size": int(attr.get("size") or 0), "created_at": criado,
+                       "seeders": int(attr.get("seeders") or 0), "leechers": int(attr.get("leechers") or 0),
+                       "times_completed": int(attr.get("grabs") or 0),
+                       "freeleech": "100%" if float(attr.get("downloadvolumefactor") or 1) == 0 else "0%",
+                       "double_upload": float(attr.get("uploadvolumefactor") or 1) >= 2}
+    return saida
+
+
+def vultu_conta(me):
+    """GET /api/v1/me no formato da conta do UNIT3D."""
+    env, bai = me.get("uploaded") or 0, me.get("downloaded") or 0
+    return {"uploaded": f"{env / GIB:.2f} GiB", "ratio": num(env / bai, 2) if bai else "∞", "seedbonus": str(me.get("gold") or 0),
+            "seeding": me.get("seeding"), "hit_and_runs": me.get("hitAndRuns"), "warnings": me.get("warnings")}
+
+
+def coletar_vultu(chave, stats=None):
+    """Como coletar(), pelo Torznab. Sem a chave de estatísticas vem só a lista, sem erro."""
+    saida = {"conta": None, "torrents": {}, "erro": None}
+
+    def ler(caminho, cabecalho):
+        req = urllib.request.Request(f"https://{SITES['vultu'][1]}/{caminho}", headers={"User-Agent": "Mozilla/5.0", **cabecalho})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return r.read()
+
+    def lista():
+        for pagina in range(VULTU_PAGINAS):
+            time.sleep(PAUSA)
+            saida["torrents"].update(vultu_torrents(ler("torznab/api?" + urllib.parse.urlencode(
+                {"t": "search", "limit": 100, "offset": pagina * 100, "apikey": chave}), {})))
+
+    def conta():
+        if stats:
+            saida["conta"] = vultu_conta(json.loads(ler("api/v1/me", {"Authorization": "Bearer " + stats})))
+
+    for nome, parte in (("lista", lista), ("saldo", conta)):  # uma parte com erro não derruba a outra
+        try:
+            parte()
+        except urllib.error.HTTPError as e:
+            saida["erro"] = f"{nome}: HTTP {e.code}"
+        except Exception as e:
+            saida["erro"] = f"{nome}: {type(e).__name__}"
     return saida
 
 
@@ -214,10 +284,11 @@ def saldo(conta):
 
 def linha_conta(site, conta, antes):
     s, antes = saldo(conta), antes or {}
-    hnr = int(conta.get("hit_and_runs") or 0)
-    return (f"{'🚨 ' if hnr else ''}**{SITES[site][0]}**: enviado {conta.get('uploaded')}{delta(s['enviado'], antes.get('enviado'), 2)} · "
+    hnr, adv = int(conta.get("hit_and_runs") or 0), int(conta.get("warnings") or 0)
+    return (f"{'🚨 ' if hnr or adv else ''}**{SITES[site][0]}**: enviado {conta.get('uploaded')}{delta(s['enviado'], antes.get('enviado'), 2)} · "
             f"ratio {conta.get('ratio')} · bônus {num(s['bonus'] or 0, 0)}{delta(s['bonus'], antes.get('bonus'), 0)} · "
-            f"{conta.get('seeding')} em seed" + (f" · **{hnr} HIT AND RUN**" if hnr else ""))
+            f"{conta.get('seeding')} em seed" + (f" · **{hnr} HIT AND RUN**" if hnr else "")
+            + (f" · **{adv} advertência(s)**" if adv else ""))
 
 
 def montar(coletas, qbit, estado, agora):
@@ -265,7 +336,8 @@ def main(argv=None):
     ids = [s for s in SITES if s in chaves]
     if not ids:
         raise SystemExit(f"nenhuma chave conhecida em {CHAVES}")
-    coletas = dict(zip(ids, em_paralelo(lambda s: coletar(s, chaves[s]), ids)))
+    coletas = dict(zip(ids, em_paralelo(
+        lambda s: coletar_vultu(chaves[s], chaves.get(VULTU_STATS)) if s == "vultu" else coletar(s, chaves[s]), ids)))
     texto, estado = montar(coletas, no_ct_json(CT, CODIGO_QBIT), ler_estado(), dt.datetime.now().astimezone())
     if a.ver:
         print(texto)

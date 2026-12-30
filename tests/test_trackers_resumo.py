@@ -102,13 +102,79 @@ class Texto(Base):
         self.assertIn("qBittorrent sem resposta", self.m.montar({}, None, {}, TERCA)[0])
 
 
+def item(tid, cats=("2000", "2040"), down="0", up="1", leechers=3):
+    attrs = "".join(f'<t:attr name="category" value="{c}"/>' for c in cats) + "".join(
+        f'<t:attr name="{n}" value="{v}"/>' for n, v in (("size", 5 * G), ("grabs", 7), ("seeders", 1), ("leechers", leechers),
+                                                         ("downloadvolumefactor", down), ("uploadvolumefactor", up)))
+    return (f"<item><title>Filme {tid} DUAL</title><link>https://vultu.org/torznab/download/{tid}?apikey={CHAVE}</link>"
+            f"<comments>https://vultu.org/torrents/{tid}</comments><pubDate>Tue, 29 Dec 2026 10:00:00 GMT</pubDate>{attrs}</item>")
+
+
+def feed(*itens):
+    return ('<rss xmlns:t="http://torznab.com/schemas/2015/feed"><channel>' + "".join(itens) + "</channel></rss>").encode()
+
+
+class Vultu(Base):
+    """30/12/2026: lista pelo Torznab e saldo pela chave de estatísticas."""
+    ME = {"uploaded": 3 * G, "downloaded": 2 * G, "gold": 18420, "seeding": 4, "hitAndRuns": None, "warnings": 0}
+
+    def coletar(self, *respostas, stats="outra-chave"):
+        self.pedidos = []
+
+        def abrir(req, timeout):
+            self.pedidos.append(req)
+            r = respostas[len(self.pedidos) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return io.BytesIO(r)
+        with mock.patch.object(self.m.urllib.request, "urlopen", abrir):
+            return self.m.coletar_vultu(CHAVE, stats)
+
+    def test_lista(self):
+        t = self.m.vultu_torrents(feed(item(1), item(2, down="1"), item(3, cats=("4000", "4050")), item(4, up="2"),
+                                       item(5, cats=("5000", "100002"))))
+        self.assertEqual(sorted(t), ["1", "2", "4", "5"])  # jogo (4xxx) fora; 100002 é categoria do site, não jogo
+        self.assertTrue(t["4"]["double_upload"])
+        self.assertEqual(self.ids(t, "vultu"), ["4", "1", "5"])  # o 2 é pago
+        self.assertNotIn(CHAVE, str(t))
+
+    def test_conta_e_texto(self):
+        c = self.coletar(feed(item(1)), feed(item(2)), feed(), self.m.json.dumps(self.ME).encode())
+        self.assertIsNone(c["erro"])
+        self.assertEqual(self.pedidos[-1].get_header("Authorization"), "Bearer outra-chave")
+        texto, est = self.m.montar({"vultu": c}, None, {}, TERCA)
+        for pedaco in ("(<https://vultu.org/torrents/1>)", "enviado 3.00 GiB", "ratio 1,50", "bônus 18.420", "4 em seed"):
+            self.assertIn(pedaco, texto)
+        self.assertNotIn("🚨", texto)
+        self.assertNotIn(CHAVE, texto)
+        self.assertEqual(est["saldos"]["vultu"], {"enviado": 3.0, "bonus": 18420.0})
+
+    def test_sem_chave_de_estatisticas(self):
+        c = self.coletar(feed(item(1)), feed(), feed(), stats=None)
+        self.assertEqual((c["conta"], c["erro"], len(self.pedidos)), (None, None, 3))
+
+    def test_uma_parte_com_erro_nao_derruba_a_outra(self):
+        ruim = urllib.error.HTTPError("https://x/" + CHAVE, 401, CHAVE, {}, None)
+        c = self.coletar(feed(item(1)), feed(), feed(), ruim)
+        self.assertEqual((list(c["torrents"]), c["erro"]), (["1"], "saldo: HTTP 401"))
+        c = self.coletar(ruim, self.m.json.dumps(self.ME).encode())
+        self.assertEqual((c["conta"]["seeding"], c["erro"]), (4, "lista: HTTP 401"))
+
+    def test_advertencia_e_sem_download(self):
+        c = self.m.vultu_conta({**self.ME, "downloaded": 0, "warnings": 2})
+        linha = self.m.linha_conta("vultu", c, None)
+        self.assertIn("ratio ∞", linha)
+        self.assertIn("🚨", linha)
+        self.assertIn("2 advertência(s)", linha)
+
+
 class Mundo(Base):
     def test_chaves(self):
         with tempfile.TemporaryDirectory() as d:
             arq = os.path.join(d, "c")
             with open(arq, "w") as f:
-                f.write(f"# nota\nsapibr = {CHAVE}\noutro=1\ndarkpeers:\n")
-            self.assertEqual(self.m.ler_chaves(arq), {"sapibr": CHAVE})
+                f.write(f"# nota\nsapibr = {CHAVE}\noutro=1\ndarkpeers:\nvultu_api={CHAVE}\nvultu_stats={CHAVE}\n")
+            self.assertEqual(self.m.ler_chaves(arq), {"sapibr": CHAVE, "vultu_stats": CHAVE})  # o token vultu_api não é lido
 
     def test_coletar_nao_vaza_erro(self):
         with mock.patch.object(self.m, "api", side_effect=[conta(), urllib.error.HTTPError("https://x/" + CHAVE, 429, CHAVE, {}, None)]):
