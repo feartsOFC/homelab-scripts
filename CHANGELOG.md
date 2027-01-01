@@ -2,6 +2,14 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.20.0] — 01/01/2027
+
+### Novo
+- **Proposta para a Sexta Free do SAPIbr**, no `homelab-trackers-resumo.py`. Durante a semana, `--observar` (cron, a cada 4 h)
+  anota quantos downloads cada torrent concluiu e quanta gente estava baixando. Na sexta, junto com o resumo das 18h12, sai
+  uma segunda mensagem com os mais procurados: até 10 torrents, 10 GiB cada e 40 GiB no total. Nada é baixado.
+- `--proposta` mostra na tela como ela sairia agora.
+
 ## [1.19.0] — 30/12/2026
 
 ### Novo

@@ -3,6 +3,7 @@ import datetime as dt
 import io
 import os
 import tempfile
+import types
 import urllib.error
 from contextlib import redirect_stdout
 from unittest import mock
@@ -208,3 +209,81 @@ class Mundo(Base):
         with self.assertRaises(OSError):
             self.rodar([])
         self.m.gravar_json.assert_not_called()
+
+
+class SextaFree(Base):
+    """Observação da semana e proposta (31/12/2026)."""
+
+    def semana(self, *coletas):
+        s = {}
+        for agora, torrents in coletas:
+            s = self.m.observar(s, torrents, agora)
+        return s
+
+    def test_procura_soma_a_semana(self):
+        s = self.semana((TERCA, {"1": tor(times_completed=9, leechers=1)}),
+                        (TERCA + dt.timedelta(hours=8), {"1": tor(times_completed=11, leechers=4)}),
+                        (SEXTA, {"1": tor(times_completed=15, leechers=0)}))
+        self.assertEqual(self.m.procura(s["torrents"]["1"]), (6, 4))
+
+    def test_novo_conta_desde_zero_e_antigo_nao(self):
+        s = self.semana((SEXTA, {"novo": tor(created_at="2026-12-31T00:00:00.000000Z"), "velho": tor()}))
+        self.assertEqual(self.m.procura(s["torrents"]["novo"])[0], 9)
+        self.assertEqual(self.m.procura(s["torrents"]["velho"])[0], 0)
+
+    def test_esquece_depois_de_7_dias(self):
+        s = self.semana((SEXTA - dt.timedelta(days=7), {"1": tor()}), (SEXTA, {"2": tor()}))
+        self.assertEqual(list(s["torrents"]), ["2"])
+
+    def propor(self, torrents, tamanhos=(), livre=200 * G):
+        antes = {i: {**a, "times_completed": 0} for i, a in torrents.items()}
+        s = self.semana((TERCA, antes), (SEXTA, torrents))
+        return [x[0] for x in self.m.propor(s, torrents, set(tamanhos), livre)]
+
+    def test_ordem_e_filtros(self):
+        t = {"a": tor(size=2 * G, times_completed=3), "b": tor(size=2 * G + 1, times_completed=8, freeleech="0%"),
+             "sem seed": tor(size=G, seeders=0), "grande": tor(size=11 * G), "exe": tor(size=G, files=[{"name": "a.exe"}]),
+             "parado": tor(size=G, leechers=0, times_completed=0), "tenho": tor(size=3 * G)}
+        self.assertEqual(self.propor(t, tamanhos=[3 * G]), ["b", "a"])
+
+    def test_limite_de_espaco(self):
+        t = {str(i): tor(size=9 * G + i, times_completed=20 - i) for i in range(8)}
+        self.assertEqual(self.propor(t), ["0", "1", "2", "3"])
+        self.assertEqual(self.propor(t, livre=50 * G), ["0"])
+        self.assertEqual(self.propor(t, livre=30 * G), [])
+
+    def rodar(self, agora, semana=None, argv=(), falha=None):
+        self.m.gravar_json = mock.Mock()
+        self.m.no_ct_json.return_value = None
+        self.m.discord.side_effect = falha
+        fixo = type("Fixo", (dt.datetime,), {"now": classmethod(lambda cls, tz=None: agora)})
+        self.m.dt = types.SimpleNamespace(datetime=fixo, date=dt.date, timedelta=dt.timedelta, timezone=dt.timezone)
+        with mock.patch.object(self.m, "ler_chaves", return_value={"sapibr": CHAVE}), \
+                mock.patch.object(self.m, "ler_estado", side_effect=lambda arq=None: (semana or {}) if arq else {}), \
+                mock.patch.object(self.m, "coletar", return_value={"conta": conta(), "torrents": {"1": tor(freeleech="0%")}, "erro": None}):
+            saida = io.StringIO()
+            with redirect_stdout(saida):
+                self.m.main(list(argv))
+        return saida.getvalue(), [c[0][1] for c in self.m.discord.call_args_list], [c[0] for c in self.m.gravar_json.call_args_list]
+
+    def test_so_na_sexta_uma_vez(self):
+        _, textos, gravou = self.rodar(SEXTA)
+        self.assertEqual(len(textos), 2)
+        self.assertIn("confirmar no site", textos[1])
+        self.assertNotIn("SEGREDO", textos[1])
+        self.assertEqual(gravou[-1][1]["proposta"]["em"], "2027-01-01")
+        self.m.discord.reset_mock()
+        self.assertEqual(len(self.rodar(SEXTA, gravou[-1][1])[1]), 1)
+        self.m.discord.reset_mock()
+        self.assertEqual(len(self.rodar(SEXTA.replace(hour=9))[1]), 1)
+
+    def test_proposta_que_falha_nao_e_dada_como_enviada(self):
+        _, _, gravou = self.rodar(SEXTA, falha=[None, OSError])
+        self.assertNotIn("proposta", gravou[-1][1])
+
+    def test_observar_e_ver_proposta(self):
+        _, textos, gravou = self.rodar(TERCA, argv=["--observar"])
+        self.assertEqual((textos, len(gravou)), ([], 1))
+        saida, textos, gravou = self.rodar(TERCA, argv=["--proposta"])
+        self.assertIn("Proposta para a Sexta Free", saida)
+        self.assertEqual((textos, gravou), ([], []))
