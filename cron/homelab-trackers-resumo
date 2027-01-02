@@ -4,5 +4,3 @@
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 37 9 * * * root flock -n /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-resumo.py >/dev/null 2>>/var/log/homelab-avisos.log
 12 18 * * * root flock -n /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-resumo.py >/dev/null 2>>/var/log/homelab-avisos.log
-# Proposta da Sexta Free (31/12/2026, pedido do usuário): anota a procura no SAPIbr a cada 4 h; a proposta sai na sexta, com o resumo das 18h12.
-47 1-21/4 * * * root flock -w 120 /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-resumo.py --observar >/dev/null 2>>/var/log/homelab-avisos.log

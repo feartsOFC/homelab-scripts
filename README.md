@@ -31,7 +31,8 @@ chama e como testar (`--teste`).
 | `homelab-seed-privados.py` | cron, a cada 2 min | torrent de tracker **privado**, em qualquer categoria, semeia até proporção 1,1 e 7 dias antes de poder ser apagado (o qBit da casa não semeia os públicos). `--ver` mostra o que faria |
 | `homelab-vigia-cadastros.py` | cron, 4x/dia | lê as páginas públicas de cadastro de trackers e avisa no Discord quando o texto de "fechado" some (possível abertura). Nunca se inscreve. `--ver` mostra o estado |
 | `homelab-lembrete-login.py` | cron, 1x/dia | conta os dias sem login em cada tracker privado e avisa no Discord com 2/3 e com 8/9 do prazo de cada conta (60 e 80 dias para as de 90). O login é registrado à mão: `entrei <id>`. `--ver` lista |
-| `homelab-trackers-resumo.py` | cron, 2x/dia | pesquisa nos trackers privados (API do UNIT3D) os torrents freeleech que valem semear e manda no Discord com o saldo de cada conta. Observa a procura no SAPIbr a cada 4 h e, na sexta, propõe o que baixar na Sexta Free. Só lê: não baixa e não gasta bônus. `--ver` mostra na tela sem mandar |
+| `homelab-trackers-resumo.py` | cron, 2x/dia | pesquisa nos trackers privados (API do UNIT3D) os torrents freeleech que valem semear e manda no Discord com o saldo de cada conta. Só lê: não baixa e não gasta bônus. `--ver` mostra na tela sem mandar |
+| `homelab-trackers-procura.py` | cron, a cada 4 h | anota num banco SQLite o que mais baixam em cada tracker privado (concluídos por dia, gente baixando e semeando; nunca quem). Percebe quando começa um freeleech geral e avisa no Discord com a proposta do que baixar. Ranking semanal no domingo. Só lê: não baixa. `--ranking` e `--proposta ID` mostram na tela |
 
 ### Backup
 

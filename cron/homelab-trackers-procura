@@ -1,0 +1,7 @@
+# Observador da procura nos trackers privados (01/01/2027, pedido do usuário): banco em /var/lib/homelab-avisos/trackers-procura.db.
+# Só lê as APIs: não baixa nada. Coleta a cada 4 h (fora do horário do backup) e na sexta às 18h20, logo depois da hora da Sexta Free.
+# Ranking no Discord (DISCORD_TRACKERS) no domingo às 18h03. Log: /var/log/homelab-avisos.log. Para desligar: apagar este arquivo.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+47 1-21/4 * * * root flock -w 120 /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-procura.py --coletar >/dev/null 2>>/var/log/homelab-avisos.log
+20 18 * * 5 root flock -w 120 /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-procura.py --coletar >/dev/null 2>>/var/log/homelab-avisos.log
+3 18 * * 0 root flock -w 120 /run/homelab-trackers-resumo.lock /usr/local/bin/homelab-trackers-procura.py --semanal >/dev/null 2>>/var/log/homelab-avisos.log

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resumo dos trackers privados no Discord: o que vale semear agora e o saldo de cada conta.
 
-Só lê: usa a API oficial de cada site (UNIT3D; no Vultu, o Torznab), com no máximo 6 consultas por site, e nunca baixa, nunca gasta bônus e
+Só lê: usa a API oficial de cada site (UNIT3D; no Vultu, o Torznab), com no máximo 5 consultas por site, e nunca baixa, nunca gasta bônus e
 nunca entra no site (o login continua à mão, ver homelab-lembrete-login.py).
 
 O que entra na lista, por site (até POR_SITE):
@@ -21,13 +21,10 @@ porque podem ter .exe.
 Chaves: /root/credenciais-trackers.txt (600), uma por linha: nome=chave. Site sem chave é pulado. Nunca aparecem no aviso
 nem no log. O link do aviso é o da página do torrent (o link de download leva a chave pessoal e nunca é usado).
 
-Proposta da Sexta Free (31/12/2026): `--observar` (cron, a cada 4 h) anota a procura de cada torrent do SAPIbr, pago ou não:
-downloads concluídos e gente baixando, por dia, nos últimos 7 dias. Na sexta, depois das 18h, o resumo manda uma segunda
-mensagem com os mais procurados que cabem em PROPOSTA_GIB. É só proposta: quem baixa é o dono, depois de confirmar que está
-gratuito. A última proposta fica no arquivo SEMANA.
+A procura de cada torrent e a proposta para os eventos de freeleech ficam no homelab-trackers-procura.py (01/01/2027).
 
-Uso: homelab-trackers-resumo.py [--ver | --observar | --proposta]
-  --ver mostra o resumo na tela; --proposta, a proposta como sairia agora. Nenhum dos dois manda nem grava.
+Uso: homelab-trackers-resumo.py [--ver]
+  --ver mostra o resumo na tela, sem mandar nem gravar.
 Desde 29/12/2026 (pedido do usuário).
 """
 import argparse
@@ -47,7 +44,6 @@ from homelab_comum import discord, em_paralelo, gravar_json, log, no_ct_json  # 
 
 PREFIXO = "trackers-resumo"
 STATE = "/var/lib/homelab-avisos/trackers-resumo.json"
-SEMANA = "/var/lib/homelab-avisos/sapibr-semana.json"
 CHAVES = "/root/credenciais-trackers.txt"
 CANAL = "DISCORD_TRACKERS"
 USUARIO = "Trackers"
@@ -58,10 +54,6 @@ FOLGA_GIB = 40          # espaço que sempre sobra no /data
 POR_SITE = 3
 REPETIR_DIAS = 7
 RECENTE_DIAS = 60
-SEMANA_DIAS = 7
-PROPOSTA_GIB = 40       # soma da proposta da Sexta Free
-PROPOSTA_ITEM_GIB = 10
-PROPOSTA_MAX = 10
 PAUSA = 0.7             # entre consultas ao mesmo site (limite deles: 30 por minuto)
 
 SITES = {  # nome da chave: (nome, endereço)
@@ -73,6 +65,7 @@ SITES = {  # nome da chave: (nome, endereço)
     "vultu": ("Vultu", "vultu.org"),
 }
 VULTU_STATS = "vultu_stats"
+VULTU_TIPOS = {"2": "Movies", "3": "Music", "5": "TV", "6": "XXX", "7": "Books"}  # primeiro dígito da categoria do Torznab
 VULTU_PAGINAS = 3       # 100 por página, dos mais novos para os mais antigos
 BUSCAS = (
     {"sortField": "leechers", "sortDirection": "desc", "free[]": 100},
@@ -80,9 +73,8 @@ BUSCAS = (
     {"sortField": "leechers", "sortDirection": "desc"},
     {"sortField": "created_at", "sortDirection": "desc"},
 )
-BUSCA_PROCURA = {"sortField": "times_completed", "sortDirection": "desc"}  # só no SAPIbr: os mais baixados de sempre
 IGNORADOS = re.compile(r"\.(exe|msi|bat|cmd|scr|lnk|js|vbs|ps1|com|apk|dll)$", re.I)
-ADULTO = re.compile(r"xxx|porn|adult|\+18|18\+", re.I)
+ADULTO = re.compile(r"xxx|porn|adult|\+18|18\+|onlyfans|er[oó]tic|org[aá]s[mt]|chupada|\bsexo\b", re.I)
 
 CODIGO_QBIT = r"""
 import json, shutil, urllib.request
@@ -102,9 +94,9 @@ def ler_chaves(arq=CHAVES):
     return chaves
 
 
-def ler_estado(arq=None):
+def ler_estado():
     try:
-        with open(arq or STATE) as f:
+        with open(STATE) as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -122,7 +114,7 @@ def coletar(site, chave):
     saida = {"conta": None, "torrents": {}, "erro": None}
     try:
         saida["conta"] = api(site, chave, "user")
-        for busca in (*BUSCAS, BUSCA_PROCURA) if site == "sapibr" else BUSCAS:
+        for busca in BUSCAS:
             time.sleep(PAUSA)
             for t in api(site, chave, "torrents/filter?" + urllib.parse.urlencode({"perPage": 100, **busca}))["data"]:
                 saida["torrents"][str(t["id"])] = t["attributes"]
@@ -150,7 +142,8 @@ def vultu_torrents(xml):
             criado = parsedate_to_datetime(item.findtext("pubDate") or "").isoformat()
         except (TypeError, ValueError):
             criado = None
-        saida[m[1]] = {"name": item.findtext("title") or "", "size": int(attr.get("size") or 0), "created_at": criado,
+        categoria = next((VULTU_TIPOS[c[0]] for c in sorted(cats) if len(c) == 4 and c[0] in VULTU_TIPOS), None)
+        saida[m[1]] = {"category": categoria, "name": item.findtext("title") or "", "size": int(attr.get("size") or 0), "created_at": criado,
                        "seeders": int(attr.get("seeders") or 0), "leechers": int(attr.get("leechers") or 0),
                        "times_completed": int(attr.get("grabs") or 0),
                        "freeleech": "100%" if float(attr.get("downloadvolumefactor") or 1) == 0 else "0%",
@@ -303,75 +296,6 @@ def linha_conta(site, conta, antes):
             + (f" · **{adv} advertência(s)**" if adv else ""))
 
 
-def observar(semana, torrents, agora):
-    """Junta a coleta de agora à semana: {id: {nome, tamanho, dias: {data: [concluídos no começo, no fim, pico baixando]}}}."""
-    hoje = agora.date()
-    corte = (hoje - dt.timedelta(days=SEMANA_DIAS - 1)).isoformat()
-    saida = {}
-    for tid, v in (semana.get("torrents") or {}).items():
-        dias = {d: x for d, x in v["dias"].items() if d >= corte}
-        if dias:
-            saida[tid] = {**v, "dias": dias}
-    for tid, a in torrents.items():
-        v = saida.setdefault(tid, {"dias": {}})
-        v["nome"], v["tamanho"] = a["name"], a["size"]
-        feitos, baixando = a["times_completed"], a["leechers"]
-        dia = v["dias"].get(hoje.isoformat())
-        if dia is None:
-            h = horas(a, agora)
-            # nasceu dentro da janela e nunca foi visto: tudo o que concluiu é procura desta semana
-            inicio = 0 if not v["dias"] and h is not None and h <= SEMANA_DIAS * 24 else feitos
-            v["dias"][hoje.isoformat()] = [inicio, feitos, baixando]
-        else:
-            dia[1], dia[2] = max(dia[1], feitos), max(dia[2], baixando)
-    return {**semana, "torrents": saida}
-
-
-def procura(v):
-    """(downloads concluídos na semana, pico de gente baixando)."""
-    dias = [v["dias"][d] for d in sorted(v["dias"])]
-    return max(dias[-1][1] - dias[0][0], 0), max(d[2] for d in dias)
-
-
-def propor(semana, torrents, tamanhos, livre):
-    """[(id, atributos, concluídos na semana, pico baixando)], dos mais procurados, até PROPOSTA_GIB."""
-    resta = min(PROPOSTA_GIB * GIB, PROPOSTA_GIB * GIB if livre is None else livre - FOLGA_GIB * GIB)
-    bons = []
-    for tid, a in torrents.items():
-        v = (semana.get("torrents") or {}).get(tid)
-        if not v or a["seeders"] < 1 or a["size"] > PROPOSTA_ITEM_GIB * GIB or a["size"] in tamanhos:
-            continue
-        if ADULTO.search(f"{a.get('category')} {a['name']}") or any(
-                IGNORADOS.search(str(f.get("name", ""))) for f in a.get("files") or []):
-            continue
-        feitos, pico = procura(v)
-        if feitos + pico:
-            bons.append((feitos + pico, a["leechers"], a["seeders"], tid, a, feitos, pico))
-    bons.sort(key=lambda x: x[:3], reverse=True)
-    saida = []
-    for *_, tid, a, feitos, pico in bons:
-        if a["size"] <= resta and len(saida) < PROPOSTA_MAX:
-            saida.append((tid, a, feitos, pico))
-            resta -= a["size"]
-    return saida
-
-
-def texto_proposta(lista, semana, agora):
-    dias = {d for v in (semana.get("torrents") or {}).values() for d in v["dias"]}
-    desde = f"{dt.date.fromisoformat(min(dias)):%d/%m}" if dias else "agora"
-    partes = [f"🐸 **Proposta para a Sexta Free do SAPIbr · {agora:%d/%m}**", f"Os mais procurados desde {desde}. Nada foi baixado."]
-    if not lista:
-        return "\n".join(partes + ["Nenhum torrent com procura que caiba nos limites."])
-    for i, (tid, a, feitos, pico) in enumerate(lista, 1):
-        partes.append(f"**{i}.** [{limpo(a['name'])}](<https://{SITES['sapibr'][1]}/torrents/{tid}>)\n"
-                      f"  {num(a['size'] / GIB)} GiB · **{feitos} concluíram na semana** · pico de {pico} baixando · {a['seeders']} semeando"
-                      + (" · **upload em dobro**" if a.get("double_upload") else "")
-                      + (" · gratuito" if gratis(a) else " · **confirmar no site se está gratuito**"))
-    partes.append(f"Total: {num(sum(a['size'] for _, a, *_ in lista) / GIB)} GiB. Para baixar, peça ao Claude dizendo os números. "
-                  "Vale até domingo, 23h59.")
-    return "\n".join(partes)
-
-
 def montar(coletas, qbit, estado, agora):
     """(texto, estado novo). Não manda nem grava nada."""
     qbit = qbit or {}
@@ -412,24 +336,9 @@ def montar(coletas, qbit, estado, agora):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--ver", action="store_true", help="mostra na tela, sem mandar nem gravar")
-    p.add_argument("--observar", action="store_true", help="só anota a procura no SAPIbr, sem mandar nada")
-    p.add_argument("--proposta", action="store_true", help="mostra na tela a proposta da Sexta Free como sairia agora")
     a = p.parse_args(argv)
     chaves = ler_chaves()
     agora = dt.datetime.now().astimezone()
-    if a.observar or a.proposta:
-        if "sapibr" not in chaves:
-            raise SystemExit(f"sem a chave sapibr em {CHAVES}")
-        c = coletar("sapibr", chaves["sapibr"])
-        if c["erro"]:
-            log(f"SAPIbr: consulta incompleta ({c['erro']})", PREFIXO)
-        semana = observar(ler_estado(SEMANA), c["torrents"], agora)
-        if a.observar:
-            gravar_json(SEMANA, semana, ensure_ascii=False)
-            return 1 if c["erro"] else 0
-        qbit = no_ct_json(CT, CODIGO_QBIT) or {}
-        print(texto_proposta(propor(semana, c["torrents"], set(qbit.get("tamanhos", [])), qbit.get("livre")), semana, agora))
-        return 0
     ids = [s for s in SITES if s in chaves]
     if not ids:
         raise SystemExit(f"nenhuma chave conhecida em {CHAVES}")
@@ -443,17 +352,6 @@ def main(argv=None):
     discord(CANAL, texto, USUARIO)  # se falhar, o estado não é gravado e os mesmos torrents voltam na próxima
     gravar_json(STATE, estado, indent=1)
     erros = [s for s in ids if coletas[s]["erro"]]
-    if "sapibr" in coletas:
-        semana, torrents = observar(ler_estado(SEMANA), coletas["sapibr"]["torrents"], agora), coletas["sapibr"]["torrents"]
-        if agora.weekday() == 4 and sexta_free(agora) and (semana.get("proposta") or {}).get("em") != agora.date().isoformat():
-            lista = propor(semana, torrents, set((qbit or {}).get("tamanhos", [])), (qbit or {}).get("livre"))
-            try:
-                discord(CANAL, texto_proposta(lista, semana, agora), USUARIO)
-                semana["proposta"] = {"em": agora.date().isoformat(), "itens": [[tid, x["name"], x["size"]] for tid, x, *_ in lista]}
-                log(f"proposta da Sexta Free enviada: {len(lista)} torrents", PREFIXO)
-            except Exception as e:
-                log(f"proposta da Sexta Free não saiu: {type(e).__name__}", PREFIXO)
-        gravar_json(SEMANA, semana, ensure_ascii=False)
     log("resumo enviado" + (f"; com erro: {', '.join(erros)}" if erros else ""), PREFIXO)
     return 0
 

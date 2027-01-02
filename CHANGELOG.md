@@ -2,6 +2,22 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.21.0] — 01/01/2027
+
+### Novo
+- **`homelab-trackers-procura.py`: observador da procura nos seis trackers, com banco de dados (SQLite).** A cada 4 h anota os
+  downloads concluídos, quanta gente está baixando e quantos semeiam. Guarda 30 dias e não sabe quem está baixando.
+- **Ranking no Discord** no domingo às 18h03: os mais buscados de cada site, a divisão por tipo e os mais interessantes para semear
+  (muita procura, pouca gente semeando, e que cabem no disco). `--ranking [--site ID] [--dias N]` mostra na tela.
+- **Aviso de freeleech geral**, em qualquer um dos sites, com a proposta do que baixar tirada do banco. O evento é reconhecido
+  quando a API passa a devolver como gratuitos também os torrents sem selo. Nada é baixado. `--proposta ID` mostra na tela.
+
+### Mudou
+- A proposta da Sexta Free do SAPIbr saiu do `homelab-trackers-resumo.py` (`--observar` e `--proposta` não existem mais) e agora
+  vem do banco, na sexta às 18h20. Se o site ainda não mostra a promoção, o aviso diz isso.
+- "Baixando agora" só conta como procura se alguém concluiu na semana ou se o torrent tem menos de 48 h.
+- O filtro de conteúdo adulto pega mais termos, inclusive em cursos, e os itens adultos do Vultu.
+
 ## [1.20.0] — 01/01/2027
 
 ### Novo
