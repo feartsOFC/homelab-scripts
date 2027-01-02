@@ -161,7 +161,70 @@ class Eventos(Base):
         self.assertEqual(len(self.tratar(False, SEXTA + 7 * DIA, "sapibr")), 1)
 
 
+class Quente(Base):
+    LIVRE = 200 * G
+
+    def novo(self, **kw):
+        return tor(**{"created_at": "2027-01-01T19:20:00.000000Z", "leechers": 6, "seeders": 2, "freeleech": "100%", **kw})
+
+    def avisar(self, torrents, agora=SEXTA, livre=LIVRE, tamanhos=(), site="darkpeers"):
+        self.m.discord.reset_mock()
+        self.gravar(agora, torrents, site)
+        self.m.avisar_quentes(self.b, {"livre": livre, "tamanhos": list(tamanhos)}, agora)
+        return [c[0][1] for c in self.m.discord.call_args_list]
+
+    def test_avisa_uma_vez(self):
+        texto, = self.avisar({"1": self.novo()})
+        for pedaco in ("Torrent quente no DarkPeers", "lançado há 2,0 h", "**6 baixando**", "2 semeando", "Nada foi baixado"):
+            self.assertIn(pedaco, texto)
+        self.assertNotIn("SEGREDO", texto)
+        self.assertEqual(self.avisar({"1": self.novo(leechers=30)}, SEXTA + dt.timedelta(hours=1)), [])
+
+    def test_fora(self):
+        for motivo, a in {"antigo": self.novo(created_at="2027-01-01T12:00:00.000000Z"), "poucos": self.novo(leechers=2, seeders=1),
+                          "lotado": self.novo(seeders=6), "sem seed": self.novo(seeders=0), "pago": self.novo(freeleech="0%"),
+                          "exe": self.novo(files=[{"name": "a.exe"}]), "grande": self.novo(size=21 * G), "adulto": self.novo(category="XXX"),
+                          "sem data": self.novo(created_at=None), "tenho": self.novo(size=3 * G)}.items():
+            with self.subTest(motivo):
+                self.assertEqual(self.avisar({motivo: a}, tamanhos=[3 * G]), [])
+
+    def test_pago_entra_no_evento_geral(self):
+        self.b.execute("INSERT INTO eventos VALUES ('darkpeers','geral','2027-01-01T10:00:00-03:00',NULL,'[]')")
+        self.assertIn("gratuito pelo evento", self.avisar({"1": self.novo(freeleech="0%")})[0])
+        self.assertEqual(self.avisar({"1": self.novo(freeleech="0%")}, site="datascene"), [])
+
+    def test_tres_por_dia_os_melhores(self):
+        t = {str(i): self.novo(size=5 * G + i, leechers=3 + i) for i in range(5)}
+        textos = self.avisar(t)
+        self.assertEqual(["/" + x + ">" in y for x, y in zip("432", textos)], [True] * 3)
+        self.assertEqual(self.avisar(t, SEXTA + dt.timedelta(hours=1)), [])
+        madrugada = {"9": self.novo(created_at="2027-01-02T02:00:00.000000Z")}
+        self.assertEqual(len(self.avisar(madrugada, SEXTA + dt.timedelta(hours=7))), 1)
+
+    def test_sem_espaco_so_anota_e_avisa_se_liberar(self):
+        self.assertEqual(self.avisar({"1": self.novo()}, livre=42 * G), [])
+        self.assertEqual(self.b.execute("SELECT enviado, baixando FROM avisos").fetchone()[:], (0, 6))
+        self.assertEqual(len(self.avisar({"1": self.novo()}, SEXTA + dt.timedelta(hours=1))), 1)
+
+    def test_sem_qbittorrent_ou_discord(self):
+        self.gravar(SEXTA, {"1": self.novo()}, "darkpeers")
+        self.m.avisar_quentes(self.b, None, SEXTA)
+        self.m.discord.assert_not_called()
+        self.m.discord.side_effect = OSError
+        self.avisar({"1": self.novo()})
+        self.assertEqual(self.b.execute("SELECT count(*) FROM avisos").fetchone()[0], 0)
+
+
 class Coleta(Base):
+    def test_leve_consulta_menos(self):
+        with mock.patch.object(self.m.r, "api", return_value={"data": []}) as api:
+            self.m.coletar("darkpeers", CHAVE, True)
+            self.assertEqual(api.call_count, 3)
+            self.assertNotIn("times_completed", str(api.call_args_list))
+        with mock.patch.object(self.m.r, "coletar_vultu", return_value={"torrents": {}, "erro": None}) as v:
+            self.m.coletar("vultu", CHAVE, True)
+            self.assertEqual(v.call_args[1]["paginas"], 1)
+
     def test_coletar(self):
         novos = [{"id": i, "attributes": tor()} for i in range(30)]
         with mock.patch.object(self.m.r, "api", side_effect=[{"data": novos}, {"data": novos}, {"data": []}, OSError(CHAVE)]):
@@ -202,6 +265,10 @@ class Main(Base):
         _, tela, textos, _ = self.rodar("--semanal")
         self.assertEqual((tela, len(textos)), ("", 1))
         self.assertIn("ainda **não** mostra", self.rodar("--proposta", "darkpeers")[1])
+
+    def test_leve_grava(self):
+        self.assertEqual(self.rodar("--leve"), (0, "", [], 1))
+        self.assertEqual(self.b.execute("SELECT count(*) FROM leituras").fetchone()[0], 1)
 
     def test_banco_vazio(self):
         self.assertIn("Ainda não há leituras", self.rodar("--ranking")[1])

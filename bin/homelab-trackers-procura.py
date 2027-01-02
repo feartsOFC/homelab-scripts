@@ -12,13 +12,19 @@ Freeleech geral: no UNIT3D ele não muda o selo de cada torrent, mas o filtro "s
 devolve quase todos os pagos recentes, o evento está valendo (para o site todo ou para o grupo da conta, o que dá no mesmo). Quando
 começa, sai um aviso com a proposta. Na sexta, depois das 18h, a proposta do SAPIbr sai mesmo sem o sinal, avisando que falta confirmar.
 
+--leve (cron, de hora em hora, fora do backup): o mesmo, sem a lista dos mais baixados de sempre (3 consultas por site, 1 no Vultu).
+
+Torrent quente (02/01/2027): toda coleta procura lançamentos de até QUENTE_HORAS, gratuitos ou num freeleech geral, com pelo menos
+QUENTE_BAIXANDO pessoas baixando e mais gente baixando do que semeando. Se cabe no disco, sai um aviso, uma vez por torrent e até
+QUENTE_POR_DIA por dia. Os que não couberam ficam só na tabela `avisos`, para medir o que se perde por falta de espaço.
+
 --semanal (cron, domingo): o ranking no Discord.
   Mais buscados: downloads concluídos por dia. "Baixando agora" só desempata, porque muita gente fica parada em torrent sem seeder.
   Mais interessantes: procura ÷ (seeders + 1), o envio esperado para cada GiB baixado; em dobro com upload em dobro, metade se for pago.
   Ficam fora dos interessantes: sem seeder, parado (ninguém conclui, mesmo com gente "baixando"), o que já está no qBittorrent, arquivo que ele ignora (.exe...) e o que não cabe.
   Conteúdo adulto nunca é gravado.
 
-Uso: homelab-trackers-procura.py --coletar | --semanal | --ranking [--site ID] [--dias N] | --proposta ID
+Uso: homelab-trackers-procura.py --coletar | --leve | --semanal | --ranking [--site ID] [--dias N] | --proposta ID
   --ranking e --proposta mostram na tela, com o que está no banco: não consultam os sites, não mandam e não gravam.
 Desde 01/01/2027 (pedido do usuário).
 """
@@ -54,6 +60,9 @@ PROPOSTA_GIB = 40
 PROPOSTA_MAX = 10
 EVENTO_FRACAO = 0.9     # parte dos pagos recentes que o filtro de gratuitos precisa devolver
 EVENTO_MIN = 5
+QUENTE_HORAS = 6
+QUENTE_BAIXANDO = 3
+QUENTE_POR_DIA = 3
 NOVOS = {"sortField": "created_at", "sortDirection": "desc"}
 BUSCAS = (NOVOS, {**NOVOS, "free[]": 100}, {"sortField": "leechers", "sortDirection": "desc"},
           {"sortField": "times_completed", "sortDirection": "desc"})
@@ -67,6 +76,8 @@ CREATE TABLE IF NOT EXISTS torrents (site TEXT, id TEXT, nome TEXT, tipo TEXT, t
 CREATE TABLE IF NOT EXISTS leituras (site TEXT, id TEXT, dia TEXT, inicio INTEGER, fim INTEGER, pico INTEGER,
   PRIMARY KEY (site, id, dia)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS eventos (site TEXT, tipo TEXT, inicio TEXT, fim TEXT, proposta TEXT, PRIMARY KEY (site, tipo, inicio));
+CREATE TABLE IF NOT EXISTS avisos (site TEXT, id TEXT, em TEXT, enviado INTEGER, baixando INTEGER, semeando INTEGER, tamanho INTEGER,
+  PRIMARY KEY (site, id));
 """
 
 
@@ -91,15 +102,15 @@ def evento_ligado(novos, gratuitos):
     return sum(i in gratuitos for i in pagos) >= EVENTO_FRACAO * len(pagos)
 
 
-def coletar(site, chave):
+def coletar(site, chave, leve=False):
     """{'torrents': {id: atributos}, 'evento': bool|None, 'erro': str|None}. Só tipo e código do erro, nunca o texto."""
     saida = {"torrents": {}, "evento": None, "erro": None}
     if site == "vultu":
-        c = r.coletar_vultu(chave)
+        c = r.coletar_vultu(chave, paginas=1 if leve else r.VULTU_PAGINAS)
         return {"torrents": c["torrents"], "erro": c["erro"], "evento": None if c["erro"] else evento_ligado(c["torrents"], {})}
     listas = []
     try:
-        for busca in BUSCAS:
+        for busca in BUSCAS[:3] if leve else BUSCAS:
             time.sleep(r.PAUSA)
             listas.append({str(t["id"]): t["attributes"] for t in
                            r.api(site, chave, "torrents/filter?" + urllib.parse.urlencode({"perPage": 100, **busca}))["data"]})
@@ -278,10 +289,56 @@ def tratar_eventos(b, coletas, qbit, agora):
         b.commit()
 
 
+def quentes(b, agora, tamanhos):
+    """Lançamentos com mais gente baixando do que semeando, gratuitos, ainda não avisados: [torrent], do melhor para o pior."""
+    corte = (agora - dt.timedelta(hours=QUENTE_HORAS)).isoformat(timespec="seconds")
+    return [dict(t) for t in b.execute("""
+        SELECT t.*, e.site IS NOT NULL evento FROM torrents t LEFT JOIN eventos e ON e.site=t.site AND e.tipo='geral' AND e.fim IS NULL
+        WHERE t.criado > ? AND t.visto = ? AND t.seeders > 0 AND t.baixando >= ? AND t.baixando > t.seeders AND NOT t.bloqueado
+          AND (t.gratis OR e.site IS NOT NULL) AND t.tamanho BETWEEN ? AND ?
+          AND NOT EXISTS (SELECT 1 FROM avisos a WHERE a.site=t.site AND a.id=t.id AND a.enviado)
+        ORDER BY (t.baixando * (1.0 + t.dobro)) / (t.seeders + 1) DESC""",
+                                             (corte, agora.isoformat(timespec="seconds"), QUENTE_BAIXANDO, int(MIN_GIB * GIB), ITEM_GIB * GIB))
+            if t["tamanho"] not in tamanhos]
+
+
+def texto_quente(t, livre, agora):
+    h = (agora - dt.datetime.fromisoformat(t["criado"])).total_seconds() / 3600
+    idade = f"{h * 60:.0f} min" if h < 1 else f"{r.num(h)} h"
+    return (f"🔥 **Torrent quente no {r.SITES[t['site']][0]}** · lançado há {idade}\n{link(t)}\n"
+            f"{r.num(t['tamanho'] / GIB)} GiB · **{t['baixando']} baixando** · {t['seeders']} semeando"
+            + (" · **upload em dobro**" if t["dobro"] else "") + (" · gratuito" if t["gratis"] else " · gratuito pelo evento")
+            + (" · ⚠️ um seeder só" if t["seeders"] == 1 else "")
+            + f"\nCabe no disco ({r.num(livre / GIB, 0)} GiB livres, {r.FOLGA_GIB} de reserva). Nada foi baixado: peça ao Claude o quanto antes.")
+
+
+def avisar_quentes(b, qbit, agora):
+    if not qbit or qbit.get("livre") is None:
+        return          # sem o qBittorrent não dá para saber o que cabe nem o que já temos
+    hoje, iso = agora.date().isoformat(), agora.isoformat(timespec="seconds")
+    resta = QUENTE_POR_DIA - b.execute("SELECT count(*) FROM avisos WHERE enviado AND substr(em, 1, 10) = ?", (hoje,)).fetchone()[0]
+    for t in quentes(b, agora, set(qbit.get("tamanhos", []))):
+        dados = (t["site"], t["id"], iso)
+        medida = (t["baixando"], t["seeders"], t["tamanho"])
+        if t["tamanho"] > qbit["livre"] - r.FOLGA_GIB * GIB:
+            b.execute("INSERT OR IGNORE INTO avisos VALUES (?,?,?,0,?,?,?)", (*dados, *medida))
+        elif resta > 0:
+            try:
+                discord(r.CANAL, texto_quente(t, qbit["livre"], agora), r.USUARIO)
+            except Exception as e:
+                log(f"{t['site']}: aviso de torrent quente não saiu: {type(e).__name__}", PREFIXO)
+                continue
+            b.execute("INSERT OR REPLACE INTO avisos VALUES (?,?,?,1,?,?,?)", (*dados, *medida))
+            resta -= 1
+            log(f"{t['site']}: torrent quente avisado ({t['id']})", PREFIXO)
+        b.commit()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--coletar", action="store_true", help="consulta os sites, grava no banco e avisa se um freeleech geral começou")
+    g.add_argument("--leve", action="store_true", help="como --coletar, com menos consultas (de hora em hora)")
     g.add_argument("--semanal", action="store_true", help="manda o ranking no Discord")
     g.add_argument("--ranking", action="store_true", help="mostra o ranking na tela")
     g.add_argument("--proposta", choices=r.SITES, metavar="ID", help="mostra na tela o que propor nesse site")
@@ -291,7 +348,7 @@ def main(argv=None):
     agora = dt.datetime.now().astimezone()
     b = abrir()
     try:
-        if not a.coletar:
+        if not (a.coletar or a.leve):
             qbit = no_ct_json(r.CT, r.CODIGO_QBIT)
             if a.proposta:
                 geral = b.execute("SELECT 1 FROM eventos WHERE site=? AND tipo='geral' AND fim IS NULL", (a.proposta,)).fetchone()
@@ -308,12 +365,14 @@ def main(argv=None):
         ids = [s for s in r.SITES if s in chaves]
         if not ids:
             raise SystemExit(f"nenhuma chave conhecida em {r.CHAVES}")
-        coletas = dict(zip(ids, em_paralelo(lambda s: coletar(s, chaves[s]), ids)))
+        coletas = dict(zip(ids, em_paralelo(lambda s: coletar(s, chaves[s], a.leve), ids)))
         for site, c in coletas.items():
             gravar(b, site, c["torrents"], agora)
         limpar(b, agora)
         b.commit()
-        tratar_eventos(b, coletas, no_ct_json(r.CT, r.CODIGO_QBIT), agora)
+        qbit = no_ct_json(r.CT, r.CODIGO_QBIT)
+        tratar_eventos(b, coletas, qbit, agora)
+        avisar_quentes(b, qbit, agora)
         erros = [f"{s} ({c['erro']})" for s, c in coletas.items() if c["erro"]]
         if erros:
             log(f"consulta incompleta: {', '.join(erros)}", PREFIXO)

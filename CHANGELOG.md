@@ -2,6 +2,15 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.22.0] — 02/01/2027
+
+### Novo
+- **Aviso de torrent quente**, no `homelab-trackers-procura.py`: lançamento de até 6 horas, gratuito ou num freeleech geral, com
+  pelo menos 3 pessoas baixando e mais gente baixando do que semeando, e que cabe no disco. Uma vez por torrent, até 3 por dia.
+  Nada é baixado. Os que não couberam ficam anotados no banco, para medir o que se perde por falta de espaço.
+- **Coleta de hora em hora** (`--leve`), com menos consultas que a completa, que continua a cada 4 horas. Para das 2h às 5h, por
+  causa do backup. O começo e o fim de um freeleech geral também são percebidos mais cedo.
+
 ## [1.21.0] — 01/01/2027
 
 ### Novo

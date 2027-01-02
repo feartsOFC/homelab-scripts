@@ -158,7 +158,7 @@ def vultu_conta(me):
             "seeding": me.get("seeding"), "hit_and_runs": me.get("hitAndRuns"), "warnings": me.get("warnings")}
 
 
-def coletar_vultu(chave, stats=None):
+def coletar_vultu(chave, stats=None, paginas=VULTU_PAGINAS):
     """Como coletar(), pelo Torznab. Sem a chave de estatísticas vem só a lista, sem erro."""
     saida = {"conta": None, "torrents": {}, "erro": None}
 
@@ -168,7 +168,7 @@ def coletar_vultu(chave, stats=None):
             return r.read()
 
     def lista():
-        for pagina in range(VULTU_PAGINAS):
+        for pagina in range(paginas):
             time.sleep(PAUSA)
             saida["torrents"].update(vultu_torrents(ler("torznab/api?" + urllib.parse.urlencode(
                 {"t": "search", "limit": 100, "offset": pagina * 100, "apikey": chave}), {})))
